@@ -73,7 +73,18 @@ function IconButton({ label, onClick, disabled, active, children }: { label: str
 }
 
 /** Editor layout shared by the editor (mode "edit") and the shared-link viewer (mode "view"). */
-export function EditorShell({ mode, viewActions }: { mode: "edit" | "view"; viewActions?: React.ReactNode }) {
+export function EditorShell({
+  mode,
+  viewActions,
+  backHref = "/?stay=1",
+  teamId,
+}: {
+  mode: "edit" | "view";
+  viewActions?: React.ReactNode;
+  /** Where "Library" goes: the team library in the editor, home in the public viewer. */
+  backHref?: string;
+  teamId?: string;
+}) {
   const readOnly = mode === "view";
   const strat = useEditor((s) => s.strat)!;
   const phaseIndex = useEditor((s) => s.phaseIndex);
@@ -81,6 +92,7 @@ export function EditorShell({ mode, viewActions }: { mode: "edit" | "view"; view
   const flipView = useEditor((s) => s.flipView);
   const mapStyle = useEditor((s) => s.mapStyle);
   const dirty = useEditor((s) => s.dirty);
+  const saveError = useEditor((s) => s.saveError);
   const set = useEditor((s) => s.set);
   const canUndo = useStore(useEditor.temporal, (s) => s.pastStates.length > 0);
   const canRedo = useStore(useEditor.temporal, (s) => s.futureStates.length > 0);
@@ -97,7 +109,6 @@ export function EditorShell({ mode, viewActions }: { mode: "edit" | "view"; view
   useEffect(() => {
     (window as unknown as { __exo?: unknown }).__exo = { editor: useEditor, canvas: getCanvasHandle };
   }, []);
-
 
   // Map style is a per-browser preference.
   useEffect(() => {
@@ -131,7 +142,7 @@ export function EditorShell({ mode, viewActions }: { mode: "edit" | "view"; view
       {/* Top bar */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-2">
         <Button variant="ghost" size="sm" asChild>
-          <Link href="/">
+          <Link href={backHref}>
             <ChevronLeft /> <span className="hidden sm:inline">Library</span>
           </Link>
         </Button>
@@ -172,8 +183,8 @@ export function EditorShell({ mode, viewActions }: { mode: "edit" | "view"; view
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           {!readOnly && (
             <>
-              <span className="mr-2 hidden text-xs text-muted-foreground lg:inline" aria-live="polite">
-                {dirty ? "Saving…" : "Saved"}
+              <span className="mr-2 hidden text-xs text-muted-foreground lg:inline" aria-live="polite" data-testid="save-status">
+                {saveError ? <span className="text-destructive">Not saved</span> : dirty ? "Saving…" : "Saved"}
               </span>
               <IconButton label="Undo (Ctrl+Z)" onClick={undo} disabled={!canUndo}>
                 <Undo2 />
@@ -227,7 +238,7 @@ export function EditorShell({ mode, viewActions }: { mode: "edit" | "view"; view
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          {readOnly ? viewActions : <ShareDialog strat={strat} />}
+          {readOnly ? viewActions : <ShareDialog strat={strat} teamId={teamId} />}
           <IconButton label={panelOpen ? "Hide side panel" : "Show side panel"} active={panelOpen} onClick={() => setPanelOpen(!panelOpen)}>
             <PanelRight />
           </IconButton>

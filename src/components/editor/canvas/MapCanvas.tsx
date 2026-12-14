@@ -162,12 +162,12 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
         const el = containerRef.current;
         if (el) zoomAt({ x: el.clientWidth / 2, y: el.clientHeight / 2 }, f);
       },
-      exportPng: (width = MAP_SIZE) => {
+      exportPng: (width = MAP_SIZE, mimeType = "image/png") => {
         const tr = trRef.current;
         const img = mapImageRef.current;
         tr?.visible(false);
         const rect = img ? img.getClientRect() : { x: 0, y: 0, width: stage.width(), height: stage.height() };
-        const url = stage.toDataURL({ ...rect, pixelRatio: width / rect.width });
+        const url = stage.toDataURL({ ...rect, pixelRatio: width / rect.width, mimeType, quality: 0.82 });
         tr?.visible(true);
         return url;
       },

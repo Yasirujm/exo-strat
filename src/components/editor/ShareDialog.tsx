@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check, Copy, Link2 } from "lucide-react";
+import { Check, Copy, Globe, Link2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -11,25 +11,46 @@ import type { Strat } from "@/lib/strat/schema";
 
 /** Some chat apps truncate very long links; warn past this length. */
 const LONG_URL = 8000;
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
-export function ShareDialog({ strat }: { strat: Strat }) {
-  const [open, setOpen] = useState(false);
+function CopyRow({ value, testId }: { value: string; testId: string }) {
   const [copied, setCopied] = useState(false);
-  const url = useMemo(() => (open ? shareUrl(strat, window.location.origin, process.env.NEXT_PUBLIC_BASE_PATH ?? "") : ""), [open, strat]);
+  return (
+    <div className="flex gap-2">
+      <Input readOnly value={value} onFocus={(e) => e.target.select()} data-testid={testId} className="font-mono text-xs" />
+      <Button
+        variant="secondary"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          } catch {
+            toast.error("Couldn't copy. Select the link and copy it manually.");
+          }
+        }}
+      >
+        {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy"}
+      </Button>
+    </div>
+  );
+}
+
+export function ShareDialog({ strat, teamId }: { strat: Strat; teamId?: string }) {
+  const [open, setOpen] = useState(false);
+  const [showPublic, setShowPublic] = useState(false);
+  const teamUrl = teamId && open ? `${window.location.origin}${BASE}/editor/?t=${teamId}&id=${strat.id}` : "";
+  const publicUrl = useMemo(() => (open && showPublic ? shareUrl(strat, window.location.origin, BASE) : ""), [open, showPublic, strat]);
   const hasUploads = strat.phases.some((p) => p.objects.some((o) => o.type === "lineup" && o.imageId));
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      toast.error("Couldn't copy. Select the link and copy it manually.");
-    }
-  };
-
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (!o) setShowPublic(false);
+      }}
+    >
       <DialogTrigger asChild>
         <Button size="sm" data-testid="share-button">
           <Link2 /> Share
@@ -38,23 +59,40 @@ export function ShareDialog({ strat }: { strat: Strat }) {
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Share this strat</DialogTitle>
-          <DialogDescription>
-            The whole strat is stored inside the link, so it works without an account. Anyone with the link gets a
-            read-only view and can import a copy into their own library. Later edits don&apos;t change links you&apos;ve
-            already sent.
-          </DialogDescription>
+          <DialogDescription>Everyone in your team already sees it in the team library.</DialogDescription>
         </DialogHeader>
-        <div className="flex gap-2">
-          <Input readOnly value={url} onFocus={(e) => e.target.select()} data-testid="share-url" className="font-mono text-xs" />
-          <Button onClick={copy} variant="secondary">
-            {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy"}
-          </Button>
+
+        {teamId && (
+          <div className="space-y-2">
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <Users className="size-4" /> Team link
+            </p>
+            <CopyRow value={teamUrl} testId="team-url" />
+            <p className="text-xs text-muted-foreground">Opens this strat for team members only. Anyone else is turned away.</p>
+          </div>
+        )}
+
+        <div className="space-y-2 border-t pt-4">
+          <p className="flex items-center gap-2 text-sm font-medium">
+            <Globe className="size-4" /> Public read-only link
+          </p>
+          {showPublic ? (
+            <>
+              <CopyRow value={publicUrl} testId="share-url" />
+              <p className="text-xs text-muted-foreground">
+                <strong>Anyone with this link can view this strat</strong>, without joining your team. The link contains a
+                copy of the strat as it is now; later edits don&apos;t change it, and it reveals nothing else about your
+                team. Length: {publicUrl.length.toLocaleString()} characters.
+                {publicUrl.length > LONG_URL && " Some chat apps cut off links this long. Export JSON instead."}
+                {hasUploads && " Uploaded lineup screenshots aren't included."}
+              </p>
+            </>
+          ) : (
+            <Button variant="outline" size="sm" onClick={() => setShowPublic(true)} data-testid="make-public-link">
+              Create public link
+            </Button>
+          )}
         </div>
-        <p className="text-xs text-muted-foreground">
-          Link length: {url.length.toLocaleString()} characters.
-          {url.length > LONG_URL && " Some chat apps cut off links this long. Export JSON to share it as a file instead."}
-          {hasUploads && " Uploaded lineup screenshots aren't included in the link (image URLs are)."}
-        </p>
       </DialogContent>
     </Dialog>
   );

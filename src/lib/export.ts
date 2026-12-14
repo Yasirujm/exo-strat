@@ -4,7 +4,7 @@ import { getCanvasHandle } from "@/components/editor/canvas/canvasHandle";
 import { cloneStrat } from "@/lib/strat/factory";
 import { parseStrat, type Strat } from "@/lib/strat/schema";
 import { useEditor } from "@/lib/strat/store";
-import { getRepository } from "@/lib/storage/indexedDb";
+import { getRepository } from "@/lib/storage";
 
 export function slugify(name: string) {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "strat";

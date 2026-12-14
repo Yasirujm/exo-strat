@@ -46,6 +46,8 @@ interface EditorState {
   /** Phase playback running (see usePlayback). */
   playing: boolean;
   dirty: boolean;
+  /** Last autosave failure (e.g. someone else saved first); null when saving works. */
+  saveError: string | null;
 
   load(strat: Strat, opts?: { readOnly?: boolean }): void;
   updateStrat(patch: Partial<Pick<Strat, "name" | "side" | "tags" | "notes">>): void;
@@ -133,6 +135,7 @@ export const useEditor = create<EditorState>()(
         animateToken: 0,
         playing: false,
         dirty: false,
+        saveError: null,
 
         load(strat, opts) {
           set({
@@ -144,6 +147,7 @@ export const useEditor = create<EditorState>()(
             flipView: strat.side === "defense",
             playing: false,
             dirty: false,
+            saveError: null,
           });
           useEditor.temporal.getState().clear();
         },

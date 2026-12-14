@@ -4,15 +4,17 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && node scripts/csp.mjs out",
     "start": "node scripts/serve.mjs out",
     "lint": "eslint",
     "test": "node scripts/vitest.mjs run",
     "test:watch": "node scripts/vitest.mjs",
     "test:e2e": "playwright test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:db": "node scripts/vitest.mjs run --config vitest.db.config.mts"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "@tanstack/react-query": "^5.108.7",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
@@ -48,6 +50,7 @@
     "eslint-config-next": "15.5.29",
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.3.0",
+    "supabase": "^3.6.0",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^5.1.2"

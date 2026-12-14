@@ -6,15 +6,20 @@ import { useRouter } from "next/navigation";
 import { Import, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EditorShell } from "@/components/editor/EditorShell";
+import { repositoryFor } from "@/lib/storage";
 import { cloneStrat } from "@/lib/strat/factory";
 import { decodeStrat } from "@/lib/strat/share";
 import { useEditor } from "@/lib/strat/store";
-import { getRepository } from "@/lib/storage/indexedDb";
+import { friendlyError } from "@/lib/supabase/client";
+import { useWorkspace, useWorkspaceBootstrap } from "@/lib/workspace";
 
-/** Read-only view of a strat carried in the URL hash: /view/#<lz-compressed strat>. */
+/** Public read-only view of a strat carried in the URL hash: /view/#<lz-compressed strat>. */
 export default function ViewPage() {
+  useWorkspaceBootstrap();
   const router = useRouter();
+  const teams = useWorkspace((s) => s.teams);
   const [state, setState] = useState<{ status: "loading" | "ready" } | { status: "error"; message: string }>({ status: "loading" });
 
   useEffect(() => {
@@ -33,13 +38,17 @@ export default function ViewPage() {
     return () => window.removeEventListener("hashchange", read);
   }, []);
 
-  const importCopy = async () => {
+  const importInto = async (teamId: string, teamName: string) => {
     const strat = useEditor.getState().strat;
     if (!strat) return;
-    const copy = cloneStrat(strat, { name: strat.name });
-    await getRepository().put(copy);
-    toast.success("Saved to your library");
-    router.push(`/editor/?id=${copy.id}`);
+    try {
+      const copy = cloneStrat(strat);
+      await repositoryFor(teamId).put(copy);
+      toast.success(`Saved to ${teamName}`);
+      router.push(`/editor/?t=${teamId}&id=${copy.id}`);
+    } catch (e) {
+      toast.error(friendlyError(e));
+    }
   };
 
   if (state.status === "loading") {
@@ -55,20 +64,35 @@ export default function ViewPage() {
         <p className="text-lg font-semibold">Can&apos;t open this strat</p>
         <p className="max-w-sm text-sm text-muted-foreground">{state.message}</p>
         <Button asChild>
-          <Link href="/">Go to library</Link>
+          <Link href="/">Go home</Link>
         </Button>
       </div>
     );
   }
-  return (
-    <EditorShell
-      mode="view"
-      viewActions={
-        <Button size="sm" onClick={importCopy} data-testid="import-shared">
-          <Import /> <span className="hidden sm:inline">Import to my library</span>
-          <span className="sm:hidden">Import</span>
-        </Button>
-      }
-    />
-  );
+
+  const importButton =
+    teams.length === 0 ? null : teams.length === 1 ? (
+      <Button size="sm" onClick={() => importInto(teams[0].teamId, teams[0].teamName)} data-testid="import-shared">
+        <Import /> <span className="hidden sm:inline">Import to {teams[0].teamName}</span>
+        <span className="sm:hidden">Import</span>
+      </Button>
+    ) : (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" data-testid="import-shared">
+            <Import /> Import
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>Import into</DropdownMenuLabel>
+          {teams.map((t) => (
+            <DropdownMenuItem key={t.teamId} onClick={() => importInto(t.teamId, t.teamName)}>
+              {t.teamName}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+
+  return <EditorShell mode="view" viewActions={importButton} />;
 }

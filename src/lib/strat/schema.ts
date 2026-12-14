@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+// No runtime code generation: keeps zod compatible with the strict CSP (no unsafe-eval).
+z.config({ jitless: true });
+
 /**
  * Strat data model. All positions are normalised to 0..1 of the minimap image so a strat renders
  * identically at any canvas size. Lengths (stroke width, font size, icon size) are in "map pixels"
