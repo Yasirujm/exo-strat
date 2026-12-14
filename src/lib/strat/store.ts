@@ -18,6 +18,7 @@ export type Tool =
   | "text"
   | "icon"
   | "lineup"
+  | "comment"
   | "eraser";
 
 export const PALETTE = ["#f8fafc", "#facc15", "#f97316", "#ef4444", "#ec4899", "#a855f7", "#3b82f6", "#22d3ee", "#22c55e"];
@@ -39,6 +40,10 @@ interface EditorState {
   dashed: boolean;
   team: Team;
   showCallouts: boolean;
+  /** Show floating comments on the map (a per-browser view preference). */
+  showComments: boolean;
+  /** Display name written on new comments. */
+  authorName: string;
   flipView: boolean;
   /** How the minimap is drawn (a per-browser view preference, not saved in strats). */
   mapStyle: MapStyle;
@@ -82,7 +87,7 @@ interface EditorState {
 
 type EditorUi = Pick<
   EditorState,
-  "iconKind" | "color" | "strokeWidth" | "dashed" | "team" | "showCallouts" | "flipView" | "mapStyle"
+  "iconKind" | "color" | "strokeWidth" | "dashed" | "team" | "showCallouts" | "showComments" | "authorName" | "flipView" | "mapStyle"
 >;
 
 const NUDGE = 0.015;
@@ -136,6 +141,8 @@ export const useEditor = create<EditorState>()(
         dashed: false,
         team: "ally",
         showCallouts: true,
+        showComments: true,
+        authorName: "",
         flipView: false,
         mapStyle: "classic",
         animateToken: 0,
@@ -285,7 +292,8 @@ export const useEditor = create<EditorState>()(
         },
 
         setTool(tool) {
-          set({ tool, selectedIds: tool === "select" ? get().selectedIds : [] });
+          // Placing a comment while comments are hidden shows them again.
+          set({ tool, selectedIds: tool === "select" ? get().selectedIds : [], ...(tool === "comment" ? { showComments: true } : {}) });
         },
 
 

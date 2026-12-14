@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { consumeTextEdit } from "./canvas/canvasHandle";
 import { MARKER_ICONS } from "./canvas/iconImages";
 import { TEAM_COLORS } from "./canvas/objects/common";
+import { AgentAbilities } from "./AgentAbilities";
 import { CommittedInput, CommittedTextarea } from "./CommittedField";
 import { ColorSwatches, StyleControls } from "./StyleControls";
 
@@ -30,6 +31,7 @@ const TYPE_LABEL: Record<CanvasObject["type"], string> = {
   text: "Text",
   icon: "Marker",
   lineup: "Lineup",
+  comment: "Comment",
 };
 
 function hasColor(o: CanvasObject): o is Extract<CanvasObject, { color: string }> {
@@ -178,6 +180,11 @@ function SingleFields({ obj }: { obj: CanvasObject }) {
           <Field label="Label (e.g. player name)">
             <CommittedInput value={obj.label ?? ""} maxLength={24} onCommit={(label) => update({ label })} placeholder="Optional" />
           </Field>
+          {agent && (
+            <Field label="Utility (drag onto the map)">
+              <AgentAbilities agent={agent} team={obj.team} />
+            </Field>
+          )}
         </>
       );
     }
@@ -192,7 +199,7 @@ function SingleFields({ obj }: { obj: CanvasObject }) {
           {shape ? (
             <>
               <Check label="Show area of effect" checked={obj.showFootprint} onChange={(showFootprint) => update({ showFootprint })} />
-              <p className="text-xs text-muted-foreground">Sizes are approximate. Drag the corner handles to resize{shape.kind !== "circle" ? " and the top handle to rotate" : ""}.</p>
+              <p className="text-xs text-muted-foreground">Sizes are approximate. Drag the corner handles to resize{shape.kind !== "circle" ? " and the top handle to rotate" : ""}. Double-click it on the map to hide or show the area.</p>
             </>
           ) : (
             <p className="text-xs text-muted-foreground">No area preset for this ability, so it shows as an icon.</p>
@@ -229,6 +236,19 @@ function SingleFields({ obj }: { obj: CanvasObject }) {
             </SelectContent>
           </Select>
         </Field>
+      );
+    case "comment":
+      return (
+        <>
+          <p className="text-xs text-muted-foreground">
+            {obj.author ? `By ${obj.author}` : "Comment"}
+            {obj.createdAt ? ` · ${new Date(obj.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}` : ""}
+          </p>
+          <Field label="Comment">
+            <CommittedTextarea ref={textRef} rows={3} maxLength={500} value={obj.text} placeholder="Write a comment…" onCommit={(text) => update({ text })} />
+          </Field>
+          <p className="text-xs text-muted-foreground">Drag the comment to move it (with any tool except Pan and Eraser). Double-click it to edit it there. Hide or show all comments with the speech-bubble button in the top bar.</p>
+        </>
       );
     case "lineup":
       return <LineupFields obj={obj} update={update} titleRef={textRef} />;
@@ -385,7 +405,7 @@ function IconAction({ label, onClick, children }: { label: string; onClick: () =
 
 function Shortcuts() {
   const rows: [string, string][] = [
-    ["V H P L A R O T M U E", "Tools"],
+    ["V H P L A R O T M U C E", "Tools"],
     ["Drag empty map", "Move around (Select tool)"],
     ["Space + drag", "Move around (any tool)"],
     ["Shift + drag", "Box-select"],
@@ -395,6 +415,7 @@ function Shortcuts() {
     ["Enter", "Play phases"],
     ["Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"],
     ["Ctrl+D", "Duplicate"],
+    ["Double-click ability", "Hide / show its area"],
     ["Del", "Delete"],
     ["X", "Switch ally / enemy"],
     ["Esc", "Back to select"],

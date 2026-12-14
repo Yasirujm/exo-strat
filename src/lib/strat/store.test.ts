@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { sampleStrat } from "@/test/fixtures";
 import { createStrat } from "./factory";
-import type { CanvasObject } from "./schema";
+import { parseStrat, type CanvasObject } from "./schema";
 import { redo, undo, useEditor } from "./store";
 
 const st = () => useEditor.getState();
@@ -11,6 +11,19 @@ const agent = (id: string, x = 0.5): CanvasObject => ({ id, type: "agent", agent
 describe("editor store", () => {
   beforeEach(() => {
     st().load(createStrat({ name: "Test", mapUuid: "m", side: "attack" }));
+  });
+
+  it("stores floating comments, and placing one shows hidden comments", () => {
+    const comment: CanvasObject = { id: "c1", type: "comment", text: "Rotate B after flash", color: "#facc15", author: "Jett", createdAt: 1, x: 0.4, y: 0.4, rotation: 0, scale: 1 };
+    st().addObject(comment);
+    st().duplicateObjects(["c1"]);
+    expect(objects()[1]).toMatchObject({ type: "comment", text: "Rotate B after flash", author: "Jett" });
+    expect(objects()[1].id).not.toBe("c1");
+    expect(() => parseStrat(st().strat)).not.toThrow();
+
+    st().set("showComments", false);
+    st().setTool("comment");
+    expect(st().showComments).toBe(true);
   });
 
   it("adds, undoes and redoes objects", () => {

@@ -18,9 +18,9 @@ export interface RenderCtx {
   onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => void;
 }
 
-/** Agents and abilities can be grabbed with any tool except Pan and Eraser. */
+/** Agents, abilities and comments can be grabbed with any tool except Pan and Eraser. */
 export function isGrabbable(obj: CanvasObject): boolean {
-  return obj.type === "agent" || obj.type === "ability";
+  return obj.type === "agent" || obj.type === "ability" || obj.type === "comment";
 }
 
 export function canDrag(obj: CanvasObject, ctx: Pick<RenderCtx, "readOnly" | "tool">): boolean {

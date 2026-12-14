@@ -13,8 +13,9 @@ import { isPlaced, type CanvasObject, type LineObject, type LineupObject } from 
 import { useActiveObjects, useEditor, type ObjectPatch } from "@/lib/strat/store";
 import { requestTextEdit, setCanvasHandle } from "./canvasHandle";
 import { DRAG_MIME, type DragPayload } from "./dnd";
-import { canDrag, type RenderCtx } from "./objects/common";
+import { canDrag, isGrabbable, type RenderCtx } from "./objects/common";
 import { ObjectNode } from "./objects/ObjectNode";
+import { CommentEditor } from "./CommentEditor";
 import { InlineTextEditor } from "./InlineTextEditor";
 
 type Pt = { x: number; y: number };
@@ -26,6 +27,7 @@ type Draft =
 
 
 const MIN_SCALE = 0.15;
+const COMMENT_COLOR = "#facc15";
 const MAX_SCALE = 10;
 
 function findObjectId(node: Konva.Node | null, stage: Konva.Stage): string | null {
@@ -89,6 +91,7 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
   const [override, setOverride] = useState<CanvasObject | null>(null);
   /** Text object being edited in place on the map. */
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
 
   const spaceDown = useRef(false);
   const pan = useRef<{ x: number; y: number } | null>(null);
@@ -106,6 +109,7 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
   const selectedIds = useEditor((s) => s.selectedIds);
   const tool = useEditor((s) => s.tool);
   const showCallouts = useEditor((s) => s.showCallouts);
+  const showComments = useEditor((s) => s.showComments);
   const flipView = useEditor((s) => s.flipView);
   const mapStyle = useEditor((s) => s.mapStyle);
 
@@ -320,7 +324,7 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
           type: "ability",
           agentUuid: payload.agentUuid,
           slot: payload.slot,
-          team: s.team,
+          team: payload.team ?? s.team,
           x: p.x,
           y: p.y,
           // Directional abilities start pointing "up" on screen.
@@ -417,6 +421,14 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
         s.setTool("select");
         s.select([id]);
         setEditingTextId(id);
+        return;
+      }
+      case "comment": {
+        const id = newId();
+        s.addObject({ id, type: "comment", text: "", color: COMMENT_COLOR, author: s.authorName || undefined, createdAt: Date.now(), x: p.x, y: p.y, rotation: 0, scale: 1 });
+        s.setTool("select");
+        s.select([id]);
+        setEditingCommentId(id);
         return;
       }
       case "icon":
@@ -565,8 +577,14 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
     const id = findObjectId(e.target, stage);
     const obj = id ? objectsRef.current.find((o) => o.id === id) : undefined;
     if (id && obj?.type === "text" && !obj.locked) setEditingTextId(id);
+    if (id && obj?.type === "comment" && !obj.locked) setEditingCommentId(id);
     // Lineup fields live in the Properties tab; focus them there if it is open.
     if (id && obj?.type === "lineup") requestTextEdit(id);
+    // Double-click an ability to hide its area of effect; again to show it.
+    if (id && obj?.type === "ability") {
+      const ab = agents.get(obj.agentUuid)?.abilities.find((a) => a.slot === obj.slot);
+      if (ab && getAbilityShape(ab.displayName)) useEditor.getState().updateObject(id, { showFootprint: !obj.showFootprint });
+    }
   };
 
   // HTML drag-and-drop from the agent/ability panels.
@@ -619,7 +637,12 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
 
   // ---------- render ----------
 
-  const rendered = override ? objects.map((o) => (o.id === override.id ? override : o)) : objects;
+  const withOverride = override ? objects.map((o) => (o.id === override.id ? override : o)) : objects;
+  const visible = showComments ? withOverride : withOverride.filter((o) => o.type !== "comment");
+  // Two layers: drawings (boxes, lines, pen, text, markers, lineups) first, then agents, abilities
+  // and comments on top, so a box drawn around an agent never covers it or steals its drag.
+  // Bring forward / send backward still order objects within each layer.
+  const rendered = [...visible.filter((o) => !isGrabbable(o)), ...visible.filter(isGrabbable)];
   const cursor = panning
     ? "grabbing"
     : readOnly || tool === "pan"
@@ -630,6 +653,8 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
           ? "not-allowed"
           : tool === "text"
             ? "text"
+            : tool === "comment"
+              ? "copy"
             : "crosshair";
 
   const callouts = useMemo(() => {
@@ -769,6 +794,12 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
         const t = objects.find((o) => o.id === editingTextId);
         return t?.type === "text" ? (
           <InlineTextEditor key={t.id} stage={stageRef.current} obj={t} viewScale={view.scale} onClose={() => setEditingTextId(null)} />
+        ) : null;
+      })()}
+      {editingCommentId && showComments && stageRef.current && (() => {
+        const c = objects.find((o) => o.id === editingCommentId);
+        return c?.type === "comment" ? (
+          <CommentEditor key={c.id} stage={stageRef.current} obj={c} viewScale={view.scale} onClose={() => setEditingCommentId(null)} />
         ) : null;
       })()}
     </div>

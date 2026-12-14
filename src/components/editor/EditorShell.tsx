@@ -14,6 +14,8 @@ import {
   Images,
   Loader2,
   Maximize,
+  MessageSquare,
+  MessageSquareOff,
   Moon,
   PanelRight,
   Redo2,
@@ -63,6 +65,7 @@ const MapCanvas = dynamic(() => import("./canvas/MapCanvas"), {
 });
 
 const MAP_STYLE_KEY = "exo-strat:map-style";
+const SHOW_COMMENTS_KEY = "exo-strat:show-comments";
 
 function IconButton({ label, onClick, disabled, active, children }: { label: string; onClick: () => void; disabled?: boolean; active?: boolean; children: React.ReactNode }) {
   return (
@@ -94,6 +97,8 @@ export function EditorShell({
   const strat = useEditor((s) => s.strat)!;
   const phaseIndex = useEditor((s) => s.phaseIndex);
   const showCallouts = useEditor((s) => s.showCallouts);
+  const showComments = useEditor((s) => s.showComments);
+  const commentCount = useEditor((s) => s.strat?.phases[s.phaseIndex]?.objects.filter((o) => o.type === "comment").length ?? 0);
   const flipView = useEditor((s) => s.flipView);
   const mapStyle = useEditor((s) => s.mapStyle);
   const dirty = useEditor((s) => s.dirty);
@@ -130,6 +135,9 @@ export function EditorShell({
   );
   useEditorShortcuts({ readOnly, onPlayToggle: togglePlay });
 
+  // New comments are signed with this member's team display name.
+  useEffect(() => set("authorName", myName), [myName, set]);
+
   // Debug/test hook: lets end-to-end tests and the browser console inspect editor state.
   useEffect(() => {
     (window as unknown as { __exo?: unknown }).__exo = { editor: useEditor, canvas: getCanvasHandle };
@@ -140,6 +148,23 @@ export function EditorShell({
     const saved = localStorage.getItem(MAP_STYLE_KEY);
     if (saved === "dark" || saved === "classic") set("mapStyle", saved);
   }, [set]);
+  // Showing comments is a per-browser preference too.
+  useEffect(() => {
+    if (localStorage.getItem(SHOW_COMMENTS_KEY) === "0") set("showComments", false);
+  }, [set]);
+  useEffect(() => {
+    localStorage.setItem(SHOW_COMMENTS_KEY, showComments ? "1" : "0");
+  }, [showComments]);
+  const toggleComments = () => {
+    const s = useEditor.getState();
+    if (showComments) {
+      // Hidden comments can't stay selected (they would still be moved or deleted).
+      const objects = s.strat?.phases[s.phaseIndex]?.objects ?? [];
+      const comments = new Set(objects.filter((o) => o.type === "comment").map((o) => o.id));
+      s.select(s.selectedIds.filter((id) => !comments.has(id)));
+    }
+    set("showComments", !showComments);
+  };
   const toggleMapStyle = () => {
     const next = mapStyle === "dark" ? "classic" : "dark";
     set("mapStyle", next);
@@ -234,6 +259,13 @@ export function EditorShell({
           </IconButton>
           <IconButton label="Callout names" active={showCallouts} onClick={() => set("showCallouts", !showCallouts)}>
             <Tags />
+          </IconButton>
+          <IconButton
+            label={`${showComments ? "Hide" : "Show"} comments${commentCount ? ` (${commentCount} in this phase)` : ""}`}
+            active={showComments}
+            onClick={toggleComments}
+          >
+            {showComments ? <MessageSquare /> : <MessageSquareOff />}
           </IconButton>
           <span className="hidden sm:contents">
             <IconButton label="Flip map 180°" active={flipView} onClick={() => set("flipView", !flipView)}>

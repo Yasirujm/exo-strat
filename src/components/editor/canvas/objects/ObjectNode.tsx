@@ -4,6 +4,7 @@ import { memo } from "react";
 import type { CanvasObject } from "@/lib/strat/schema";
 import { AbilityNode } from "./AbilityNode";
 import { AgentNode } from "./AgentNode";
+import { CommentNode } from "./CommentNode";
 import type { RenderCtx } from "./common";
 import { LineNode, ShapeNode, StrokeNode, TextNode } from "./DrawingNodes";
 import { IconNode, LineupNode } from "./MarkerNodes";
@@ -28,5 +29,7 @@ export const ObjectNode = memo(function ObjectNode({ obj, ctx }: { obj: CanvasOb
       return <IconNode obj={obj} ctx={ctx} />;
     case "lineup":
       return <LineupNode obj={obj} ctx={ctx} />;
+    case "comment":
+      return <CommentNode obj={obj} ctx={ctx} />;
   }
 });
