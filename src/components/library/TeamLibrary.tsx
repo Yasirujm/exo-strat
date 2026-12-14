@@ -179,7 +179,7 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
   };
 
   return (
-    <div className="min-h-dvh">
+    <div className="flex min-h-dvh flex-col">
       <header className="border-b">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
           <Brand href="/?stay=1" />
@@ -243,7 +243,7 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-5 px-4 py-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-5 px-4 py-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{teamName} strats</h1>
           <p className="text-sm text-muted-foreground">
@@ -365,9 +365,7 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
         )}
       </main>
 
-      <footer className="mx-auto max-w-6xl px-4 pt-8 pb-6">
-        <Disclaimer />
-      </footer>
+      <Disclaimer />
 
       <Dialog open={renaming} onOpenChange={setRenaming}>
         <DialogContent>

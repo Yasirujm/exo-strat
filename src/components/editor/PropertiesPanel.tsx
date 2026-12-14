@@ -386,7 +386,9 @@ function IconAction({ label, onClick, children }: { label: string; onClick: () =
 function Shortcuts() {
   const rows: [string, string][] = [
     ["V H P L A R O T M U E", "Tools"],
-    ["Space + drag", "Pan"],
+    ["Drag empty map", "Move around (Select tool)"],
+    ["Space + drag", "Move around (any tool)"],
+    ["Shift + drag", "Box-select"],
     ["Wheel / pinch", "Zoom"],
     ["F", "Fit map"],
     ["← →", "Previous / next phase"],

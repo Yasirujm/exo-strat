@@ -43,6 +43,19 @@ test("admin creates a team; players join with the code and share strats; removed
   const p1 = await joinTeam(browser, code, "Jett main", errors);
   const page = p1.page;
   await expect(page.getByRole("heading", { name: `${teamName} strats` })).toBeVisible();
+
+  // Disclaimer is centred at the bottom; the team menu fits its items on one line each.
+  const disclaimer = page.getByTestId("disclaimer");
+  await expect(disclaimer).toHaveCSS("text-align", "center");
+  const vp = page.viewportSize()!;
+  const dBox = (await disclaimer.boundingBox())!;
+  expect(Math.abs(dBox.x + dBox.width / 2 - vp.width / 2)).toBeLessThan(4);
+  await page.getByTestId("team-menu").click();
+  for (const item of ["Change my name", "Switch or join team"]) {
+    const box = (await page.getByRole("menuitem", { name: item }).boundingBox())!;
+    expect(box.height, item).toBeLessThan(40); // one line, not wrapped
+  }
+  await page.keyboard.press("Escape");
   await page.getByTestId("new-strat").first().click();
   await page.getByLabel("Name").fill("E2E Ascent A exec");
   await page.getByTestId("map-Ascent").click();
@@ -90,6 +103,38 @@ test("admin creates a team; players join with the code and share strats; removed
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("inline-text-editor")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Agents" })).toHaveAttribute("aria-selected", "true");
+
+  // Zoomed in, dragging empty map space moves the view without moving or selecting anything.
+  await page.getByTestId("tool-select").click();
+  await page.keyboard.press("=");
+  await page.keyboard.press("=");
+  const stagePos = () => page.evaluate(() => {
+    const st = (window as unknown as { __exo: { canvas: () => { stage: { x: () => number; y: () => number } } } }).__exo.canvas().stage;
+    return { x: st.x(), y: st.y() };
+  });
+  const before = await stagePos();
+  const objsBefore = JSON.stringify(await phaseObjects(page));
+  const empty = at(0.12, 0.5);
+  await page.mouse.move(empty.x, empty.y);
+  await page.mouse.down();
+  await page.mouse.move(empty.x + 150, empty.y + 80, { steps: 8 });
+  await page.mouse.up();
+  const after = await stagePos();
+  expect(after.x - before.x).toBeGreaterThan(100);
+  expect(after.y - before.y).toBeGreaterThan(50);
+  expect(JSON.stringify(await phaseObjects(page))).toBe(objsBefore);
+  // Shift + drag still box-selects.
+  await page.keyboard.press("f");
+  const tl = at(0.12, 0.04); // clear of the floating tool rail
+  const br = at(0.95, 0.95);
+  await page.keyboard.down("Shift");
+  await page.mouse.move(tl.x, tl.y);
+  await page.mouse.down();
+  await page.mouse.move(br.x, br.y, { steps: 8 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  expect(await page.evaluate(() => (window as unknown as { __exo: { editor: { getState: () => { selectedIds: string[] } } } }).__exo.editor.getState().selectedIds.length)).toBeGreaterThan(2);
+  await page.keyboard.press("Escape");
 
   // Phase 2 with the agent moved (with the pen tool active).
   await page.getByTestId("add-phase").click();

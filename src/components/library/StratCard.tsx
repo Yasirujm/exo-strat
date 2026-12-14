@@ -68,9 +68,9 @@ export function StratCard({
           <img crossOrigin="anonymous"
             src={thumb ?? map?.displayIcon ?? ""}
             alt=""
-            className={cn("size-full object-contain p-2 transition group-hover:scale-[1.03]", !thumb && "opacity-60")}
+            className="size-full object-contain p-2 transition group-hover:scale-[1.03]"
           />
-          <span className={cn("absolute top-2 left-2 rounded-full px-2 py-0.5 text-[11px] font-medium capitalize backdrop-blur", strat.side === "attack" ? "bg-rose-500/25 text-rose-200" : "bg-sky-500/25 text-sky-200")}>
+          <span className={cn("absolute top-3 left-3 rounded-full px-2 py-0.5 text-[11px] leading-4 font-medium capitalize backdrop-blur", strat.side === "attack" ? "bg-rose-500/25 text-rose-200" : "bg-sky-500/25 text-sky-200")}>
             {strat.side}
           </span>
           {editors && editors.length > 0 && (
@@ -88,19 +88,24 @@ export function StratCard({
           <p className="text-xs text-muted-foreground">
             {map?.displayName ?? "Unknown map"} · {strat.phaseCount} phase{strat.phaseCount === 1 ? "" : "s"} · {objectCount} object{objectCount === 1 ? "" : "s"}
           </p>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap gap-1">
-              {strat.tags.slice(0, 3).map((t) => (
+          <p className="truncate text-[11px] text-muted-foreground" data-testid="card-edited">
+            {updatedBy ? (
+              <>
+                Edited by <span className="text-foreground/80">{updatedBy}</span> · {dateFmt.format(strat.updatedAt)}
+              </>
+            ) : (
+              <>Updated {dateFmt.format(strat.updatedAt)}</>
+            )}
+          </p>
+          {strat.tags.length > 0 && (
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {strat.tags.slice(0, 4).map((t) => (
                 <span key={t} className="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">
                   {t}
                 </span>
               ))}
             </div>
-            <span className="shrink-0 text-[11px] text-muted-foreground" title={updatedBy ? `Last edited by ${updatedBy}` : undefined}>
-              {updatedBy ? `${updatedBy} · ` : ""}
-              {dateFmt.format(strat.updatedAt)}
-            </span>
-          </div>
+          )}
         </div>
       </Link>
 
