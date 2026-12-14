@@ -1,188 +1,160 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Crosshair, FileUp, Loader2, Search } from "lucide-react";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowRight, KeyRound, Loader2, ShieldCheck, Users } from "lucide-react";
 import { toast } from "sonner";
+import { Brand } from "@/components/Brand";
+import { Disclaimer } from "@/components/Disclaimer";
+import { Turnstile, TURNSTILE_SITE_KEY } from "@/components/Turnstile";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Disclaimer } from "@/components/Disclaimer";
-import { NewStratDialog } from "@/components/library/NewStratDialog";
-import { StratCard } from "@/components/library/StratCard";
-import { useMaps } from "@/lib/game/api";
-import { importJsonFile } from "@/lib/export";
-import { cloneStrat } from "@/lib/strat/factory";
-import type { Strat } from "@/lib/strat/schema";
-import { getRepository } from "@/lib/storage/indexedDb";
-import { cn } from "@/lib/utils";
+import { Label } from "@/components/ui/label";
+import { joinTeam } from "@/lib/supabase/auth";
+import { friendlyError } from "@/lib/supabase/client";
+import { lastTeam, rememberLastTeam, useWorkspace, useWorkspaceBootstrap } from "@/lib/workspace";
 
-const ALL = "__all";
-
-export default function LibraryPage() {
+function Landing() {
+  useWorkspaceBootstrap();
   const router = useRouter();
-  const { data: maps } = useMaps();
-  const [strats, setStrats] = useState<Strat[] | null>(null);
-  const [query, setQuery] = useState("");
-  const [mapFilter, setMapFilter] = useState(ALL);
-  const [sideFilter, setSideFilter] = useState<"all" | "attack" | "defense">("all");
-  const [tagFilter, setTagFilter] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const params = useSearchParams();
+  const { status, teams, isAdmin } = useWorkspace();
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [captcha, setCaptcha] = useState<string | undefined>();
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const onToken = useCallback((t: string | undefined) => setCaptcha(t), []);
 
-  const reload = useCallback(() => getRepository().list().then(setStrats), []);
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    if (params.get("denied")) toast.error("You don't have access to that team (any more).");
+  }, [params]);
 
-  const mapById = useMemo(() => new Map((maps ?? []).map((m) => [m.uuid, m])), [maps]);
-  const allTags = useMemo(() => [...new Set((strats ?? []).flatMap((s) => s.tags))].sort(), [strats]);
-  const usedMaps = useMemo(() => [...new Set((strats ?? []).map((s) => s.mapUuid))], [strats]);
+  // Returning members go straight to their last team.
+  useEffect(() => {
+    if (status !== "ready" || params.get("stay") || params.get("denied")) return;
+    const last = lastTeam();
+    if (last && teams.some((t) => t.teamId === last)) router.replace(`/team/?t=${last}`);
+  }, [status, teams, router, params]);
 
-  const visible = (strats ?? []).filter((s) => {
-    const q = query.trim().toLowerCase();
-    const mapName = mapById.get(s.mapUuid)?.displayName.toLowerCase() ?? "";
-    return (
-      (!q || s.name.toLowerCase().includes(q) || mapName.includes(q) || s.tags.some((t) => t.includes(q))) &&
-      (mapFilter === ALL || s.mapUuid === mapFilter) &&
-      (sideFilter === "all" || s.side === sideFilter) &&
-      (!tagFilter || s.tags.includes(tagFilter))
-    );
-  });
-
-  const repo = getRepository();
-
-  const onImport = async (file: File) => {
+  const join = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
     try {
-      const strat = await importJsonFile(file);
-      toast.success(`Imported "${strat.name}"`);
-      router.push(`/editor/?id=${strat.id}`);
-    } catch {
-      toast.error("That file isn't a valid Exo Strat export.");
+      const team = await joinTeam(code, name, captcha);
+      rememberLastTeam(team.teamId);
+      await useWorkspace.getState().refresh();
+      toast.success(`Joined ${team.teamName}`);
+      router.push(`/team/?t=${team.teamId}`);
+    } catch (err) {
+      toast.error(friendlyError(err));
+      setCaptchaReset((n) => n + 1);
+      setCaptcha(undefined);
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
-    <div className="min-h-dvh">
+    <div className="flex min-h-dvh flex-col">
       <header className="border-b">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Crosshair className="size-5" />
-            </span>
-            <span className="text-lg font-bold tracking-tight">Exo Strat</span>
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            <Button variant="outline" onClick={() => fileRef.current?.click()}>
-              <FileUp /> <span className="hidden sm:inline">Import .json</span>
-            </Button>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="application/json,.json"
-              hidden
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void onImport(f);
-                e.target.value = "";
-              }}
-            />
-            <NewStratDialog />
-          </div>
+        <div className="mx-auto flex max-w-5xl items-center px-4 py-3">
+          <Brand />
+          <Button variant="ghost" size="sm" className="ml-auto" asChild>
+            <Link href="/admin/">
+              <ShieldCheck /> Admin
+            </Link>
+          </Button>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-5 px-4 py-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Your strats</h1>
-          <p className="text-sm text-muted-foreground">Saved in this browser. Use Share inside a strat to send it to your team.</p>
-        </div>
+      <main className="mx-auto grid w-full max-w-5xl flex-1 items-start gap-8 px-4 py-10 md:grid-cols-2">
+        <section className="space-y-3">
+          <h1 className="text-3xl font-bold tracking-tight">Plan rounds together.</h1>
+          <p className="text-muted-foreground">
+            Exo Strat is your team&apos;s private Valorant playbook: maps, agents and utility, phases and lineups, all in
+            one shared library.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Ask your team admin for the team code. No account or email needed: this browser remembers that you joined.
+          </p>
+        </section>
 
-        {strats && strats.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input placeholder="Search name, map or tag" value={query} onChange={(e) => setQuery(e.target.value)} className="pl-8" />
+        <div className="space-y-4">
+          {status === "loading" || status === "idle" ? (
+            <div className="flex justify-center py-10 text-muted-foreground">
+              <Loader2 className="size-5 animate-spin" />
             </div>
-            <Select value={mapFilter} onValueChange={setMapFilter}>
-              <SelectTrigger className="w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL}>All maps</SelectItem>
-                {usedMaps.map((id) => (
-                  <SelectItem key={id} value={id}>
-                    {mapById.get(id)?.displayName ?? "Unknown map"}
-                  </SelectItem>
+          ) : (
+            teams.length > 0 && (
+              <div className="space-y-2 rounded-xl border bg-card p-4">
+                <p className="flex items-center gap-2 text-sm font-semibold">
+                  <Users className="size-4" /> Your teams
+                </p>
+                {teams.map((t) => (
+                  <Link
+                    key={t.teamId}
+                    href={`/team/?t=${t.teamId}`}
+                    className="flex items-center justify-between rounded-lg border bg-background/40 px-3 py-2 text-sm hover:border-white/20"
+                  >
+                    <span>
+                      <span className="font-medium">{t.teamName}</span>
+                      <span className="ml-2 text-muted-foreground">as {t.displayName}</span>
+                    </span>
+                    <ArrowRight className="size-4 text-muted-foreground" />
+                  </Link>
                 ))}
-              </SelectContent>
-            </Select>
-            <div className="flex rounded-lg bg-muted p-0.5 text-sm">
-              {(["all", "attack", "defense"] as const).map((s) => (
-                <button key={s} type="button" onClick={() => setSideFilter(s)} className={cn("rounded-md px-2.5 py-1 capitalize", sideFilter === s ? "bg-background shadow" : "text-muted-foreground")}>
-                  {s}
-                </button>
-              ))}
-            </div>
-            {allTags.map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTagFilter(tagFilter === t ? null : t)}
-                className={cn("rounded-full border px-2.5 py-0.5 text-xs", tagFilter === t ? "border-primary bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground")}
-              >
-                #{t}
-              </button>
-            ))}
-          </div>
-        )}
+              </div>
+            )
+          )}
+          {isAdmin && (
+            <Link href="/admin/" className="block rounded-xl border border-primary/40 bg-primary/10 p-3 text-sm text-primary hover:bg-primary/15">
+              You&apos;re signed in as the admin. Open the admin dashboard →
+            </Link>
+          )}
 
-        {strats === null ? (
-          <div className="flex justify-center py-16 text-muted-foreground">
-            <Loader2 className="size-5 animate-spin" />
-          </div>
-        ) : strats.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed py-16 text-center">
-            <span className="flex size-12 items-center justify-center rounded-xl bg-primary/15 text-primary">
-              <Crosshair className="size-6" />
-            </span>
-            <p className="text-lg font-semibold">Plan your first round</p>
-            <p className="max-w-md text-sm text-muted-foreground">
-              Pick a map, drop agents and utility, draw your routes and split the round into phases. Then share it with
-              your team in one link.
+          <form onSubmit={join} className="space-y-4 rounded-xl border bg-card p-4" data-testid="join-form">
+            <p className="flex items-center gap-2 text-sm font-semibold">
+              <KeyRound className="size-4" /> {teams.length ? "Join another team" : "Join your team"}
             </p>
-            <NewStratDialog />
-          </div>
-        ) : visible.length === 0 ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">No strats match these filters.</p>
-        ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {visible.map((s) => (
-              <StratCard
-                key={s.id}
-                strat={s}
-                map={mapById.get(s.mapUuid)}
-                onDuplicate={async () => {
-                  await repo.put(cloneStrat(s, { name: `${s.name} (copy)` }));
-                  await reload();
-                }}
-                onRename={async (name) => {
-                  await repo.put({ ...s, name, updatedAt: Date.now() });
-                  await reload();
-                }}
-                onDelete={async () => {
-                  await repo.remove(s.id);
-                  await reload();
-                  toast.success("Strat deleted");
-                }}
+            <div className="space-y-1.5">
+              <Label htmlFor="code">Team code</Label>
+              <Input
+                id="code"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="EXO-XXXX-XXXX-XXXX-XXXX-XXXX"
+                className="font-mono uppercase"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                required
+                maxLength={64}
               />
-            ))}
-          </div>
-        )}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="display-name">Your name in the team</Label>
+              <Input id="display-name" placeholder="e.g. Jett main" value={name} onChange={(e) => setName(e.target.value)} required maxLength={24} />
+            </div>
+            <Turnstile onToken={onToken} resetKey={captchaReset} />
+            <Button type="submit" className="w-full" disabled={busy || !code.trim() || !name.trim() || (!!TURNSTILE_SITE_KEY && !captcha)}>
+              {busy && <Loader2 className="animate-spin" />} Join team
+            </Button>
+          </form>
+        </div>
       </main>
 
-      <footer className="mx-auto max-w-6xl px-4 pt-8 pb-6">
+      <footer className="mx-auto w-full max-w-5xl px-4 pb-6">
         <Disclaimer />
       </footer>
     </div>
+  );
+}
+
+export default function Page() {
+  return (
+    <Suspense>
+      <Landing />
+    </Suspense>
   );
 }

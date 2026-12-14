@@ -14,7 +14,7 @@ import { SLOT_ORDER } from "@/lib/game/types";
 import { newId } from "@/lib/strat/factory";
 import { ICON_KINDS, type CanvasObject, type LineupObject } from "@/lib/strat/schema";
 import { useActiveObjects, useEditor, type ObjectPatch } from "@/lib/strat/store";
-import { getRepository } from "@/lib/storage/indexedDb";
+import { getRepository } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { consumeTextEdit } from "./canvas/canvasHandle";
 import { MARKER_ICONS } from "./canvas/iconImages";
@@ -269,7 +269,9 @@ function LineupFields({ obj, update, titleRef }: { obj: LineupObject; update: (p
     update({ imageId: id });
   };
 
-  const shown = preview ?? obj.imageUrl;
+  // External image URLs are no longer shown: the site's security policy only loads images from
+  // the team's own storage (a remote image would also reveal viewers' IP addresses).
+  const shown = preview;
 
   return (
     <>
@@ -326,7 +328,6 @@ function LineupFields({ obj, update, titleRef }: { obj: LineupObject; update: (p
             <Button variant="outline" size="sm" className="w-full" onClick={() => fileRef.current?.click()}>
               <ImageUp /> Upload image
             </Button>
-            <Input placeholder="…or paste an image URL" defaultValue={obj.imageUrl ?? ""} onBlur={(e) => update({ imageUrl: e.target.value.trim() || undefined })} />
           </div>
         )}
         <input
@@ -340,7 +341,7 @@ function LineupFields({ obj, update, titleRef }: { obj: LineupObject; update: (p
             e.target.value = "";
           }}
         />
-        {obj.imageId && <p className="mt-1 text-xs text-muted-foreground">Uploaded images stay in this browser and in JSON exports. They aren&apos;t included in share links.</p>}
+        {obj.imageId && <p className="mt-1 text-xs text-muted-foreground">Visible to your team. Included in JSON exports, not in public links.</p>}
       </Field>
     </>
   );

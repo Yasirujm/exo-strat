@@ -1,30 +1,63 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { getRepository } from "@/lib/storage/indexedDb";
+import { toast } from "sonner";
+import { ConflictError, getRepository } from "@/lib/storage";
+import { friendlyError } from "@/lib/supabase/client";
 import { redo, undo, useEditor, type Tool } from "@/lib/strat/store";
 import { getCanvasHandle } from "./canvas/canvasHandle";
 
-/** Debounced save of the open strat (plus a library thumbnail) whenever it changes. */
+const THUMB_EVERY_MS = 30_000;
+
+/**
+ * Debounced save of the open strat to the team workspace, plus a WebP library thumbnail at most
+ * every 30 s. If someone else saved first, autosave stops and offers a reload instead of
+ * overwriting their work.
+ */
 export function useAutosave(enabled: boolean) {
   const strat = useEditor((s) => s.strat);
   const dirty = useEditor((s) => s.dirty);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastThumb = useRef(0);
+  const conflicted = useRef(false);
 
   useEffect(() => {
-    if (!enabled || !strat || !dirty) return;
+    if (!enabled || !strat || !dirty || conflicted.current) return;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
       const repo = getRepository();
-      await repo.put(strat);
-      useEditor.getState().markSaved();
       try {
-        const handle = getCanvasHandle();
-        if (handle && useEditor.getState().phaseIndex === 0) await repo.putThumbnail(strat.id, handle.exportPng(320));
-      } catch {
-        // A thumbnail is best-effort (e.g. images still loading).
+        await repo.put(strat);
+      } catch (e) {
+        if (e instanceof ConflictError) {
+          conflicted.current = true;
+          useEditor.setState({ saveError: "conflict" });
+          toast.error("Someone else in the team saved this strat while you were editing.", {
+            description: "Your latest changes weren't saved. Reload to get their version.",
+            duration: Infinity,
+            action: { label: "Reload", onClick: () => window.location.reload() },
+          });
+        } else {
+          useEditor.setState({ saveError: friendlyError(e) });
+          toast.error(`Couldn't save: ${friendlyError(e)}`, { id: "save-error" });
+        }
+        return;
       }
-    }, 700);
+      // Only mark clean if nothing changed while the request was in flight.
+      if (useEditor.getState().strat === strat) useEditor.getState().markSaved();
+      useEditor.setState({ saveError: null });
+      toast.dismiss("save-error");
+
+      const handle = getCanvasHandle();
+      if (handle && useEditor.getState().phaseIndex === 0 && Date.now() - lastThumb.current > THUMB_EVERY_MS) {
+        lastThumb.current = Date.now();
+        try {
+          await repo.putThumbnail(strat.id, handle.exportPng(320, "image/webp"));
+        } catch {
+          // A thumbnail is best-effort.
+        }
+      }
+    }, 800);
     return () => {
       if (timer.current) clearTimeout(timer.current);
     };

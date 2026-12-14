@@ -8,8 +8,8 @@ export interface CanvasHandle {
   stage: Konva.Stage;
   fit(): void;
   zoomBy(factor: number): void;
-  /** PNG of the map area at the given output width (defaults to 1024). */
-  exportPng(width?: number): string;
+  /** Image (PNG by default) of the map area at the given output width (defaults to 1024). */
+  exportPng(width?: number, mimeType?: "image/png" | "image/webp" | "image/jpeg"): string;
 }
 
 let handle: CanvasHandle | null = null;

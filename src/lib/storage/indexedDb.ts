@@ -55,10 +55,13 @@ export class IndexedDbRepository implements StratRepository {
   }
 }
 
-let instance: StratRepository | undefined;
+let local: IndexedDbRepository | undefined;
 
-/** The app-wide repository. Swap the implementation here to change backends. */
-export function getRepository(): StratRepository {
-  instance ??= new IndexedDbRepository();
-  return instance;
+/**
+ * Strats saved in this browser before team workspaces existed. Only used by the one-time
+ * "Import from this browser" action; the app itself stores strats in the team workspace.
+ */
+export function getLocalRepository(): IndexedDbRepository {
+  local ??= new IndexedDbRepository();
+  return local;
 }

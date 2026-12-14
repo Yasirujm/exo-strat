@@ -10,10 +10,12 @@ import { Label } from "@/components/ui/label";
 import { useMaps } from "@/lib/game/api";
 import { createStrat } from "@/lib/strat/factory";
 import type { Side } from "@/lib/strat/schema";
-import { getRepository } from "@/lib/storage/indexedDb";
+import { toast } from "sonner";
+import { getRepository } from "@/lib/storage";
+import { friendlyError } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
-export function NewStratDialog() {
+export function NewStratDialog({ teamId }: { teamId: string }) {
   const router = useRouter();
   const { data: maps, isLoading, error } = useMaps();
   const [open, setOpen] = useState(false);
@@ -27,8 +29,13 @@ export function NewStratDialog() {
     setSaving(true);
     const map = maps?.find((m) => m.uuid === mapUuid);
     const strat = createStrat({ name: name || `${map?.displayName ?? "New"} ${side}`, mapUuid, side });
-    await getRepository().put(strat);
-    router.push(`/editor/?id=${strat.id}`);
+    try {
+      await getRepository().put(strat);
+      router.push(`/editor/?t=${teamId}&id=${strat.id}`);
+    } catch (e) {
+      toast.error(friendlyError(e));
+      setSaving(false);
+    }
   };
 
   return (

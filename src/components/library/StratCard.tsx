@@ -12,7 +12,7 @@ import type { GameMap } from "@/lib/game/types";
 import { exportJson } from "@/lib/export";
 import type { Strat } from "@/lib/strat/schema";
 import { shareUrl } from "@/lib/strat/share";
-import { getRepository } from "@/lib/storage/indexedDb";
+import { getRepository } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -23,18 +23,21 @@ export function StratCard({
   onDuplicate,
   onRename,
   onDelete,
+  href,
+  updatedBy,
 }: {
   strat: Strat;
   map: GameMap | undefined;
   onDuplicate: () => void;
   onRename: (name: string) => void;
   onDelete: () => void;
+  href: string;
+  updatedBy?: string;
 }) {
   const [thumb, setThumb] = useState<string | undefined>();
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [draftName, setDraftName] = useState(strat.name);
-  const href = `/editor/?id=${strat.id}`;
   const objectCount = strat.phases.reduce((n, p) => n + p.objects.length, 0);
 
   useEffect(() => {
@@ -44,7 +47,7 @@ export function StratCard({
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(shareUrl(strat, window.location.origin, process.env.NEXT_PUBLIC_BASE_PATH ?? ""));
-      toast.success("Share link copied");
+      toast.success("Public link copied. Anyone with it can view this strat.");
     } catch {
       toast.error("Couldn't copy. Open the strat and use Share.");
     }
@@ -77,7 +80,10 @@ export function StratCard({
                 </span>
               ))}
             </div>
-            <span className="shrink-0 text-[11px] text-muted-foreground">{dateFmt.format(strat.updatedAt)}</span>
+            <span className="shrink-0 text-[11px] text-muted-foreground" title={updatedBy ? `Last edited by ${updatedBy}` : undefined}>
+              {updatedBy ? `${updatedBy} · ` : ""}
+              {dateFmt.format(strat.updatedAt)}
+            </span>
           </div>
         </div>
       </Link>
@@ -97,7 +103,7 @@ export function StratCard({
               <Copy /> Duplicate
             </DropdownMenuItem>
             <DropdownMenuItem onClick={copyLink}>
-              <Link2 /> Copy share link
+              <Link2 /> Copy public link
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => exportJson(strat)}>
               <FileJson /> Export .json
@@ -135,7 +141,7 @@ export function StratCard({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Delete &ldquo;{strat.name}&rdquo;?</DialogTitle>
-            <DialogDescription>This removes it from this browser. Share links you already sent keep working.</DialogDescription>
+            <DialogDescription>This deletes it for everyone in the team. Public links you already sent keep working, because they carry their own copy.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setConfirmDelete(false)}>

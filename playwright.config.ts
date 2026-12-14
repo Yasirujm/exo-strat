@@ -1,11 +1,16 @@
 import { defineConfig, devices } from "@playwright/test";
+import { localSupabase } from "./e2e/local-supabase";
 
-// Runs against the static export. Needs network access: game data comes from valorant-api.com.
+// Runs the static export against the LOCAL Supabase stack (start it with `npx supabase start`).
+// Game data still comes from valorant-api.com, so internet access is needed.
+const sb = localSupabase();
+
 export default defineConfig({
   testDir: "e2e",
-  timeout: 60_000,
+  timeout: 90_000,
   fullyParallel: false,
   reporter: "list",
+  globalSetup: "./e2e/global-setup.ts",
   use: {
     baseURL: "http://localhost:3100",
     viewport: { width: 1440, height: 900 },
@@ -15,7 +20,13 @@ export default defineConfig({
   webServer: {
     command: "npm run build && node scripts/serve.mjs out 3100",
     url: "http://localhost:3100",
-    reuseExistingServer: !process.env.CI,
-    timeout: 240_000,
+    reuseExistingServer: false,
+    timeout: 300_000,
+    // Real env vars beat .env.local, so the test build talks to the local stack only.
+    env: {
+      NEXT_PUBLIC_SUPABASE_URL: sb.url,
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb.publishableKey,
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
+    },
   },
 });
