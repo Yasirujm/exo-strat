@@ -1,0 +1,158 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Copy, FileJson, Link2, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import type { GameMap } from "@/lib/game/types";
+import { exportJson } from "@/lib/export";
+import type { Strat } from "@/lib/strat/schema";
+import { shareUrl } from "@/lib/strat/share";
+import { getRepository } from "@/lib/storage/indexedDb";
+import { cn } from "@/lib/utils";
+
+const dateFmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+export function StratCard({
+  strat,
+  map,
+  onDuplicate,
+  onRename,
+  onDelete,
+}: {
+  strat: Strat;
+  map: GameMap | undefined;
+  onDuplicate: () => void;
+  onRename: (name: string) => void;
+  onDelete: () => void;
+}) {
+  const [thumb, setThumb] = useState<string | undefined>();
+  const [renaming, setRenaming] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [draftName, setDraftName] = useState(strat.name);
+  const href = `/editor/?id=${strat.id}`;
+  const objectCount = strat.phases.reduce((n, p) => n + p.objects.length, 0);
+
+  useEffect(() => {
+    getRepository().getThumbnail(strat.id).then(setThumb);
+  }, [strat.id, strat.updatedAt]);
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl(strat, window.location.origin, process.env.NEXT_PUBLIC_BASE_PATH ?? ""));
+      toast.success("Share link copied");
+    } catch {
+      toast.error("Couldn't copy. Open the strat and use Share.");
+    }
+  };
+
+  return (
+    <div className="group relative overflow-hidden rounded-xl border bg-card transition hover:border-white/20" data-testid="strat-card">
+      <Link href={href} className="block">
+        <div className="relative aspect-[4/3] overflow-hidden bg-[#0d121a]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img crossOrigin="anonymous"
+            src={thumb ?? map?.displayIcon ?? ""}
+            alt=""
+            className={cn("size-full object-contain p-2 transition group-hover:scale-[1.03]", !thumb && "opacity-60")}
+          />
+          <span className={cn("absolute top-2 left-2 rounded-full px-2 py-0.5 text-[11px] font-medium capitalize backdrop-blur", strat.side === "attack" ? "bg-rose-500/25 text-rose-200" : "bg-sky-500/25 text-sky-200")}>
+            {strat.side}
+          </span>
+        </div>
+        <div className="space-y-1 p-3">
+          <p className="truncate font-semibold">{strat.name}</p>
+          <p className="text-xs text-muted-foreground">
+            {map?.displayName ?? "Unknown map"} · {strat.phases.length} phase{strat.phases.length === 1 ? "" : "s"} · {objectCount} object{objectCount === 1 ? "" : "s"}
+          </p>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap gap-1">
+              {strat.tags.slice(0, 3).map((t) => (
+                <span key={t} className="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">
+                  {t}
+                </span>
+              ))}
+            </div>
+            <span className="shrink-0 text-[11px] text-muted-foreground">{dateFmt.format(strat.updatedAt)}</span>
+          </div>
+        </div>
+      </Link>
+
+      <div className="absolute top-2 right-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="secondary" size="icon-sm" aria-label="Strat options" className="opacity-90">
+              <MoreVertical />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => setRenaming(true)}>
+              <Pencil /> Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onDuplicate}>
+              <Copy /> Duplicate
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={copyLink}>
+              <Link2 /> Copy share link
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => exportJson(strat)}>
+              <FileJson /> Export .json
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
+              <Trash2 /> Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      <Dialog open={renaming} onOpenChange={setRenaming}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Rename strat</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onRename(draftName.trim() || strat.name);
+              setRenaming(false);
+            }}
+            className="space-y-4"
+          >
+            <Input autoFocus value={draftName} onChange={(e) => setDraftName(e.target.value)} maxLength={80} />
+            <DialogFooter>
+              <Button type="submit">Save</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete &ldquo;{strat.name}&rdquo;?</DialogTitle>
+            <DialogDescription>This removes it from this browser. Share links you already sent keep working.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setConfirmDelete(false);
+                onDelete();
+              }}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

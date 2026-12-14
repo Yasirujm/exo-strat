@@ -46,3 +46,13 @@ next-env.d.ts
 .eslintcache
 .turbo
 .swc
+
+# playwright
+/test-results/
+/playwright-report/
+/playwright/.cache/
+
+/context-reference
+
+# local working notes (see ~/.claude/CLAUDE.md)
+/context-reference/
