@@ -5,7 +5,7 @@ import ReactMarkdown from "react-markdown";
 import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { CommittedTextarea } from "./CommittedField";
 import { useEditor } from "@/lib/strat/store";
 import { cn } from "@/lib/utils";
 
@@ -41,7 +41,7 @@ function MarkdownField({ label, value, onChange, placeholder, readOnly }: { labe
         )}
       </div>
       {mode === "write" && !readOnly ? (
-        <Textarea rows={6} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className="font-mono text-xs" />
+        <CommittedTextarea rows={6} value={value} placeholder={placeholder} onCommit={onChange} className="font-mono text-xs" />
       ) : value.trim() ? (
         <div className="rounded-md border bg-background/40 p-2.5">
           <Markdown>{value}</Markdown>

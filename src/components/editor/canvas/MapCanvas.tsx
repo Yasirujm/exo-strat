@@ -92,6 +92,7 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
 
   const spaceDown = useRef(false);
   const pan = useRef<{ x: number; y: number } | null>(null);
+  const [panning, setPanning] = useState(false);
   const pointers = useRef(new Map<number, Pt>());
   const pinch = useRef<{ dist: number; center: Pt } | null>(null);
   const erasing = useRef(false);
@@ -363,7 +364,10 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
     const panTool = s.tool === "pan" || readOnly;
     if (evt.button === 1 || spaceDown.current || panTool) {
       // In read-only mode objects aren't interactive, so any drag pans.
-      if (!(panTool && evt.button === 2)) pan.current = { x: evt.clientX, y: evt.clientY };
+      if (!(panTool && evt.button === 2)) {
+        pan.current = { x: evt.clientX, y: evt.clientY };
+        setPanning(true);
+      }
       return;
     }
     if (evt.button !== 0) return;
@@ -385,10 +389,15 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
         if (id) {
           if (evt.shiftKey) s.select(s.selectedIds.includes(id) ? s.selectedIds.filter((x) => x !== id) : [...s.selectedIds, id]);
           else if (!s.selectedIds.includes(id)) s.select([id]);
-        } else {
-          if (!evt.shiftKey) s.select([]);
+        } else if (evt.shiftKey) {
+          // Shift + drag on empty space: box-select.
           const sp = stage.getRelativePointerPosition();
           if (sp) setMarquee({ from: sp, to: sp });
+        } else {
+          // Drag on empty space: move around the map. (A plain click still clears the selection.)
+          s.select([]);
+          pan.current = { x: evt.clientX, y: evt.clientY };
+          setPanning(true);
         }
         return;
       }
@@ -476,6 +485,7 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
       return;
     }
     pan.current = null;
+    setPanning(false);
     erasing.current = false;
 
     const s = useEditor.getState();
@@ -610,8 +620,17 @@ export default function MapCanvas({ readOnly = false }: { readOnly?: boolean }) 
   // ---------- render ----------
 
   const rendered = override ? objects.map((o) => (o.id === override.id ? override : o)) : objects;
-  const cursor =
-    readOnly || tool === "pan" ? "grab" : tool === "select" ? "default" : tool === "eraser" ? "not-allowed" : tool === "text" ? "text" : "crosshair";
+  const cursor = panning
+    ? "grabbing"
+    : readOnly || tool === "pan"
+      ? "grab"
+      : tool === "select"
+        ? "default"
+        : tool === "eraser"
+          ? "not-allowed"
+          : tool === "text"
+            ? "text"
+            : "crosshair";
 
   const callouts = useMemo(() => {
     if (!map?.callouts) return [];

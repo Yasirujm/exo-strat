@@ -21,4 +21,4 @@ export function getRepository(): SupabaseRepository {
   return active;
 }
 
-export { ConflictError } from "./supabaseRepository";
+export { ConflictError, DeletedError, type StratSummary } from "./supabaseRepository";

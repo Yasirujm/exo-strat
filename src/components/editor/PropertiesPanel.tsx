@@ -3,10 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, Copy, ImageUp, Lock, LockOpen, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
-import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAgentIndex } from "@/lib/game/api";
 import { getAbilityShape } from "@/lib/game/abilityShapes";
@@ -19,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { consumeTextEdit } from "./canvas/canvasHandle";
 import { MARKER_ICONS } from "./canvas/iconImages";
 import { TEAM_COLORS } from "./canvas/objects/common";
+import { CommittedInput, CommittedTextarea } from "./CommittedField";
 import { ColorSwatches, StyleControls } from "./StyleControls";
 
 const TYPE_LABEL: Record<CanvasObject["type"], string> = {
@@ -177,7 +176,7 @@ function SingleFields({ obj }: { obj: CanvasObject }) {
         <>
           <p className="text-sm text-muted-foreground">{agent?.displayName ?? "Unknown agent"}</p>
           <Field label="Label (e.g. player name)">
-            <Input value={obj.label ?? ""} maxLength={24} onChange={(e) => update({ label: e.target.value })} placeholder="Optional" />
+            <CommittedInput value={obj.label ?? ""} maxLength={24} onCommit={(label) => update({ label })} placeholder="Optional" />
           </Field>
         </>
       );
@@ -205,7 +204,7 @@ function SingleFields({ obj }: { obj: CanvasObject }) {
       return (
         <>
           <Field label="Text">
-            <Textarea ref={textRef} rows={3} value={obj.text} onChange={(e) => update({ text: e.target.value })} />
+            <CommittedTextarea ref={textRef} rows={3} value={obj.text} onCommit={(text) => update({ text })} />
           </Field>
           <Field label={`Font size: ${obj.fontSize}`}>
             <Slider min={10} max={72} step={1} value={[obj.fontSize]} onValueChange={([fontSize]) => update({ fontSize })} />
@@ -276,7 +275,7 @@ function LineupFields({ obj, update, titleRef }: { obj: LineupObject; update: (p
   return (
     <>
       <Field label="Title">
-        <Textarea ref={titleRef} rows={1} value={obj.title} placeholder="e.g. A Main smoke from spawn" onChange={(e) => update({ title: e.target.value })} className="min-h-9" />
+        <CommittedTextarea ref={titleRef} rows={1} value={obj.title} placeholder="e.g. A Main smoke from spawn" onCommit={(title) => update({ title })} className="min-h-9" />
       </Field>
       <div className="grid grid-cols-2 gap-2">
         <Field label="Agent">
@@ -312,7 +311,7 @@ function LineupFields({ obj, update, titleRef }: { obj: LineupObject; update: (p
         </Field>
       </div>
       <Field label="How to throw it">
-        <Textarea rows={3} value={obj.notes} placeholder="Stand in the corner, aim at the antenna tip, jump-throw." onChange={(e) => update({ notes: e.target.value })} />
+        <CommittedTextarea rows={3} value={obj.notes} placeholder="Stand in the corner, aim at the antenna tip, jump-throw." onCommit={(notes) => update({ notes })} />
       </Field>
       <Field label="Screenshot">
         {shown ? (
@@ -387,7 +386,9 @@ function IconAction({ label, onClick, children }: { label: string; onClick: () =
 function Shortcuts() {
   const rows: [string, string][] = [
     ["V H P L A R O T M U E", "Tools"],
-    ["Space + drag", "Pan"],
+    ["Drag empty map", "Move around (Select tool)"],
+    ["Space + drag", "Move around (any tool)"],
+    ["Shift + drag", "Box-select"],
     ["Wheel / pinch", "Zoom"],
     ["F", "Fit map"],
     ["← →", "Previous / next phase"],

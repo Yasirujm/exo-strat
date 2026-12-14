@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { temporal } from "zundo";
 import type { MapStyle } from "@/lib/game/mapStyles";
+import { applyPatch, type StratPatch } from "@/lib/realtime/patch";
 import { createPhase, newId } from "./factory";
 import type { CanvasObject, IconKind, Phase, Strat, Team } from "./schema";
 
@@ -48,6 +49,8 @@ interface EditorState {
   dirty: boolean;
   /** Last autosave failure (e.g. someone else saved first); null when saving works. */
   saveError: string | null;
+  /** Connected to the strat's live co-editing channel (see useLiveStrat). */
+  live: boolean;
 
   load(strat: Strat, opts?: { readOnly?: boolean }): void;
   updateStrat(patch: Partial<Pick<Strat, "name" | "side" | "tags" | "notes">>): void;
@@ -72,6 +75,9 @@ interface EditorState {
   setTool(tool: Tool): void;
   set<K extends keyof EditorUi>(key: K, value: EditorUi[K]): void;
   markSaved(): void;
+
+  /** Apply a teammate's live change: not undoable, not "dirty", and merged into undo history. */
+  applyRemote(patch: StratPatch): void;
 }
 
 type EditorUi = Pick<
@@ -136,6 +142,7 @@ export const useEditor = create<EditorState>()(
         playing: false,
         dirty: false,
         saveError: null,
+        live: false,
 
         load(strat, opts) {
           set({
@@ -289,6 +296,28 @@ export const useEditor = create<EditorState>()(
         markSaved() {
           set({ dirty: false });
         },
+
+        applyRemote(patch) {
+          const { strat, phaseIndex, selectedIds } = get();
+          if (!strat) return;
+          const next = applyPatch(strat, patch);
+          if (next === strat) return;
+          const t = useEditor.temporal;
+          const currentPhaseId = strat.phases[phaseIndex]?.id;
+          t.getState().pause();
+          set({ strat: next });
+          t.getState().resume();
+          // Rewrite undo/redo snapshots too, so undoing your own work never reverts theirs.
+          const rewrite = <T extends { strat?: Strat | null }>(states: T[]): T[] =>
+            states.map((st) => (st.strat ? { ...st, strat: applyPatch(st.strat, patch) } : st));
+          t.setState({ pastStates: rewrite(t.getState().pastStates), futureStates: rewrite(t.getState().futureStates) });
+          // Stay on the same phase even if phases were added/removed/reordered before it.
+          const idx = next.phases.findIndex((p) => p.id === currentPhaseId);
+          const newIndex = idx >= 0 ? idx : Math.min(phaseIndex, next.phases.length - 1);
+          const live = new Set(next.phases[newIndex].objects.map((o) => o.id));
+          set({ phaseIndex: newIndex, selectedIds: selectedIds.filter((id) => live.has(id)) });
+        },
+
       };
     },
     {

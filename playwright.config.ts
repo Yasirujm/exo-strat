@@ -9,6 +9,8 @@ export default defineConfig({
   testDir: "e2e",
   timeout: 90_000,
   fullyParallel: false,
+  // One local Supabase stack serves every browser: keep parallel load realistic.
+  workers: 2,
   reporter: "list",
   globalSetup: "./e2e/global-setup.ts",
   use: {

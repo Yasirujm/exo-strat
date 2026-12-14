@@ -6,6 +6,7 @@ import { Loader2, LogOut, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { AdminDashboard } from "@/components/admin/AdminDashboard";
 import { Brand } from "@/components/Brand";
+import { Disclaimer } from "@/components/Disclaimer";
 import { Turnstile, TURNSTILE_SITE_KEY } from "@/components/Turnstile";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -78,7 +79,7 @@ export default function AdminPage() {
   }, []);
 
   return (
-    <div className="min-h-dvh">
+    <div className="flex min-h-dvh flex-col">
       <header className="border-b">
         <div className="mx-auto flex max-w-5xl items-center px-4 py-3">
           <Brand href="/?stay=1" />
@@ -90,7 +91,7 @@ export default function AdminPage() {
           )}
         </div>
       </header>
-      <main className="mx-auto max-w-5xl px-4 py-6">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6">
         {status !== "ready" ? (
           <div className="flex justify-center py-16 text-muted-foreground">
             <Loader2 className="size-5 animate-spin" />
@@ -101,6 +102,7 @@ export default function AdminPage() {
           <AdminLogin />
         )}
       </main>
+      <Disclaimer />
     </div>
   );
 }

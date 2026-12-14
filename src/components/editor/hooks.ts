@@ -2,66 +2,129 @@
 
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { ConflictError, getRepository } from "@/lib/storage";
+import { ConflictError, DeletedError, getRepository } from "@/lib/storage";
 import { friendlyError } from "@/lib/supabase/client";
 import { redo, undo, useEditor, type Tool } from "@/lib/strat/store";
 import { getCanvasHandle } from "./canvas/canvasHandle";
 
 const THUMB_EVERY_MS = 30_000;
 
+/** Autosave stops for good once the strat was deleted or a non-live conflict happened. */
+function isSaveBlocked() {
+  const e = useEditor.getState().saveError;
+  return e === "conflict" || e === "deleted";
+}
+
+/** Someone deleted the open strat: stop saving (never resurrect it) and tell the user once. */
+export function markStratDeleted(by?: string) {
+  if (useEditor.getState().saveError === "deleted") return;
+  useEditor.setState({ saveError: "deleted", dirty: false });
+  toast.error(by ? `${by} deleted this strat.` : "This strat was deleted by someone in your team.", {
+    description: "Your changes here won't be saved. Export it as JSON if you want to keep a copy.",
+    duration: Infinity,
+    id: "strat-deleted",
+  });
+}
+
+/** Debounce while live (teammates already see edits instantly) vs. solo. */
+const LIVE_SAVE_DELAY_MS = 3000;
+const LIVE_SAVE_MAX_WAIT_MS = 15_000;
+const SOLO_SAVE_DELAY_MS = 800;
+
+let lastThumbAt = 0;
+let saving: Promise<void> | null = null;
+
 /**
- * Debounced save of the open strat to the team workspace, plus a WebP library thumbnail at most
- * every 30 s. If someone else saved first, autosave stops and offers a reload instead of
- * overwriting their work.
+ * Saves the current document (read from the store, so it's always the latest). Live co-editing
+ * retries a revision conflict with forceSave: every editor has everyone's changes merged in.
+ */
+async function saveCurrent(): Promise<void> {
+  if (saving) await saving.catch(() => undefined);
+  const s = useEditor.getState();
+  const strat = s.strat;
+  if (!strat || !s.dirty || s.readOnly || isSaveBlocked()) return;
+  const repo = getRepository();
+  saving = (async () => {
+    try {
+      try {
+        await repo.put(strat);
+      } catch (e) {
+        if (e instanceof ConflictError && useEditor.getState().live) await repo.forceSave(strat);
+        else throw e;
+      }
+    } catch (e) {
+      if (e instanceof DeletedError) {
+        markStratDeleted();
+      } else if (e instanceof ConflictError) {
+        useEditor.setState({ saveError: "conflict" });
+        toast.error("Someone else in the team saved this strat while you were editing.", {
+          description: "Your latest changes weren't saved. Reload to get their version.",
+          duration: Infinity,
+          action: { label: "Reload", onClick: () => window.location.reload() },
+        });
+      } else {
+        useEditor.setState({ saveError: friendlyError(e) });
+        toast.error(`Couldn't save: ${friendlyError(e)}`, { id: "save-error" });
+      }
+      return;
+    }
+    // Only mark clean if nothing changed while the request was in flight.
+    if (useEditor.getState().strat === strat) useEditor.getState().markSaved();
+    if (useEditor.getState().saveError) useEditor.setState({ saveError: null });
+    toast.dismiss("save-error");
+
+    const handle = getCanvasHandle();
+    if (handle && useEditor.getState().phaseIndex === 0 && Date.now() - lastThumbAt > THUMB_EVERY_MS) {
+      lastThumbAt = Date.now();
+      try {
+        await repo.putThumbnail(strat.id, handle.exportPng(320, "image/webp"));
+      } catch {
+        // A thumbnail is best-effort.
+      }
+    }
+  })();
+  try {
+    await saving;
+  } finally {
+    saving = null;
+  }
+}
+
+/**
+ * Debounced autosave of the open strat: 3 s after the last edit while live (never holding changes
+ * longer than 15 s during continuous editing), 0.8 s otherwise. Saves straight away when leaving
+ * the editor or switching away from the tab.
  */
 export function useAutosave(enabled: boolean) {
   const strat = useEditor((s) => s.strat);
   const dirty = useEditor((s) => s.dirty);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastThumb = useRef(0);
-  const conflicted = useRef(false);
+  const firstDirtyAt = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!enabled || !strat || !dirty || conflicted.current) return;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(async () => {
-      const repo = getRepository();
-      try {
-        await repo.put(strat);
-      } catch (e) {
-        if (e instanceof ConflictError) {
-          conflicted.current = true;
-          useEditor.setState({ saveError: "conflict" });
-          toast.error("Someone else in the team saved this strat while you were editing.", {
-            description: "Your latest changes weren't saved. Reload to get their version.",
-            duration: Infinity,
-            action: { label: "Reload", onClick: () => window.location.reload() },
-          });
-        } else {
-          useEditor.setState({ saveError: friendlyError(e) });
-          toast.error(`Couldn't save: ${friendlyError(e)}`, { id: "save-error" });
-        }
-        return;
-      }
-      // Only mark clean if nothing changed while the request was in flight.
-      if (useEditor.getState().strat === strat) useEditor.getState().markSaved();
-      useEditor.setState({ saveError: null });
-      toast.dismiss("save-error");
-
-      const handle = getCanvasHandle();
-      if (handle && useEditor.getState().phaseIndex === 0 && Date.now() - lastThumb.current > THUMB_EVERY_MS) {
-        lastThumb.current = Date.now();
-        try {
-          await repo.putThumbnail(strat.id, handle.exportPng(320, "image/webp"));
-        } catch {
-          // A thumbnail is best-effort.
-        }
-      }
-    }, 800);
-    return () => {
-      if (timer.current) clearTimeout(timer.current);
-    };
+    if (!enabled || !dirty || !strat || isSaveBlocked()) {
+      if (!dirty) firstDirtyAt.current = null;
+      return;
+    }
+    firstDirtyAt.current ??= Date.now();
+    const delay = useEditor.getState().live
+      ? Math.max(0, Math.min(LIVE_SAVE_DELAY_MS, firstDirtyAt.current + LIVE_SAVE_MAX_WAIT_MS - Date.now()))
+      : SOLO_SAVE_DELAY_MS;
+    const timer = setTimeout(() => void saveCurrent(), delay);
+    return () => clearTimeout(timer);
   }, [strat, dirty, enabled]);
+
+  // Save immediately when leaving the editor or hiding the tab.
+  useEffect(() => {
+    if (!enabled) return;
+    const onHide = () => {
+      if (document.visibilityState === "hidden") void saveCurrent();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      void saveCurrent();
+    };
+  }, [enabled]);
 
   // Warn before closing the tab with unsaved changes.
   useEffect(() => {

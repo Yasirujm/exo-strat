@@ -89,4 +89,28 @@ describe("editor store", () => {
     st().updateStrat({ name: "nope" });
     expect(st().strat).toBe(before);
   });
+
+  it("applies a teammate's live change without undo or dirty, and undo keeps it", () => {
+    st().addObject(agent("mine", 0.1));
+    st().markSaved();
+    const phaseId = st().strat!.phases[0].id;
+    st().applyRemote({ objects: { [phaseId]: { upsert: [agent("theirs", 0.7)] } } });
+    expect(objects().map((o) => o.id)).toEqual(["mine", "theirs"]);
+    expect(st().dirty).toBe(false);
+    undo(); // undoes MY add only
+    expect(objects().map((o) => o.id)).toEqual(["theirs"]);
+    redo();
+    expect(objects().map((o) => o.id)).toEqual(["mine", "theirs"]);
+  });
+
+  it("stays on the same phase when a teammate inserts one before it", () => {
+    st().addPhase(); // now on phase index 1
+    const current = st().strat!.phases[1];
+    const first = st().strat!.phases[0];
+    st().applyRemote({
+      phases: { headers: [{ id: "new", name: "Pre-round", notes: "" }, ...st().strat!.phases.map((p) => ({ id: p.id, name: p.name, notes: p.notes }))] },
+    });
+    expect(st().strat!.phases.map((p) => p.id)).toEqual(["new", first.id, current.id]);
+    expect(st().strat!.phases[st().phaseIndex].id).toBe(current.id);
+  });
 });

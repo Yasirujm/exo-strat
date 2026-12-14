@@ -60,6 +60,11 @@ async function memberOf(code: string, name: string) {
   return c;
 }
 
+// Unique per run so the suite can be re-run against the same local database.
+const RUN = crypto.randomUUID().slice(0, 8);
+const A1 = `a-${RUN}`;
+const B1 = `b-${RUN}`;
+
 const strat = (id: string, name = "Strat") => ({
   id,
   version: 1,
@@ -88,9 +93,9 @@ beforeAll(async () => {
   teamB = { id: b.data[0].team_id, code: b.data[0].code };
   alice = await memberOf(teamA.code, "Alice");
   bob = await memberOf(teamB.code, "Bob");
-  const s = await alice.rpc("save_strat", { p_id: "a-strat-1", p_team: teamA.id, p_data: strat("a-strat-1", "A secret plan"), p_expected_revision: null });
+  const s = await alice.rpc("save_strat", { p_id: A1, p_team: teamA.id, p_data: strat(A1, "A secret plan"), p_expected_revision: null });
   if (s.error) throw s.error;
-  const up = await alice.storage.from("team-files").upload(`${teamA.id}/thumbs/a-strat-1.webp`, new Blob(["x"], { type: "image/webp" }));
+  const up = await alice.storage.from("team-files").upload(`${teamA.id}/thumbs/${A1}.webp`, new Blob(["x"], { type: "image/webp" }));
   if (up.error) throw up.error;
 }, 60_000);
 
@@ -124,7 +129,7 @@ describe("no session at all", () => {
     }
   });
   it("cannot read team files", async () => {
-    const { data } = await nobody.storage.from("team-files").download(`${teamA.id}/thumbs/a-strat-1.webp`);
+    const { data } = await nobody.storage.from("team-files").download(`${teamA.id}/thumbs/${A1}.webp`);
     expect(data).toBeNull();
   });
 });
@@ -143,7 +148,7 @@ describe("anonymous device that hasn't joined", () => {
   it("cannot list or download team files", async () => {
     const list = await stranger.storage.from("team-files").list(`${teamA.id}/thumbs`);
     expect(list.data ?? []).toHaveLength(0);
-    const dl = await stranger.storage.from("team-files").download(`${teamA.id}/thumbs/a-strat-1.webp`);
+    const dl = await stranger.storage.from("team-files").download(`${teamA.id}/thumbs/${A1}.webp`);
     expect(dl.data).toBeNull();
   });
   it("cannot upload into a team folder", async () => {
@@ -175,16 +180,16 @@ describe("anonymous device that hasn't joined", () => {
 describe("member of team A", () => {
   it("reads and writes team A strats", async () => {
     const { data } = await alice.from("strats").select("id, name, updated_by_name");
-    expect(data).toEqual([{ id: "a-strat-1", name: "A secret plan", updated_by_name: "Alice" }]);
-    const rev = await alice.rpc("save_strat", { p_id: "a-strat-1", p_team: teamA.id, p_data: strat("a-strat-1", "Edited"), p_expected_revision: 1 });
+    expect(data).toEqual([{ id: A1, name: "A secret plan", updated_by_name: "Alice" }]);
+    const rev = await alice.rpc("save_strat", { p_id: A1, p_team: teamA.id, p_data: strat(A1, "Edited"), p_expected_revision: 1 });
     expect(rev.data).toBe(2);
   });
   it("gets a conflict when saving over someone else's newer version", async () => {
-    const { error } = await alice.rpc("save_strat", { p_id: "a-strat-1", p_team: teamA.id, p_data: strat("a-strat-1"), p_expected_revision: 1 });
+    const { error } = await alice.rpc("save_strat", { p_id: A1, p_team: teamA.id, p_data: strat(A1), p_expected_revision: 1 });
     expect(error?.message).toContain("strat_conflict");
   });
   it("cannot see team B at all", async () => {
-    await bob.rpc("save_strat", { p_id: "b-strat-1", p_team: teamB.id, p_data: strat("b-strat-1"), p_expected_revision: null });
+    await bob.rpc("save_strat", { p_id: B1, p_team: teamB.id, p_data: strat(B1), p_expected_revision: null });
     expect((await alice.from("strats").select("id").eq("team_id", teamB.id)).data).toHaveLength(0);
     expect((await alice.from("teams").select("id").eq("id", teamB.id)).data).toHaveLength(0);
     expect((await alice.from("team_members").select("user_id").eq("team_id", teamB.id)).data).toHaveLength(0);
@@ -193,15 +198,15 @@ describe("member of team A", () => {
     const w = await alice.rpc("save_strat", { p_id: "x1", p_team: teamB.id, p_data: strat("x1"), p_expected_revision: null });
     expect(w.error?.message).toContain("forbidden");
     // Same id as B's strat but posing as team A: must not touch B's row.
-    const steal = await alice.rpc("save_strat", { p_id: "b-strat-1", p_team: teamA.id, p_data: strat("b-strat-1", "hijack"), p_expected_revision: 1 });
+    const steal = await alice.rpc("save_strat", { p_id: B1, p_team: teamA.id, p_data: strat(B1, "hijack"), p_expected_revision: 1 });
     expect(steal.error).not.toBeNull();
-    await alice.from("strats").delete().eq("id", "b-strat-1");
-    const still = await bob.from("strats").select("name").eq("id", "b-strat-1").single();
+    await alice.from("strats").delete().eq("id", B1);
+    const still = await bob.from("strats").select("name").eq("id", B1).single();
     expect(still.data?.name).toBe("Strat");
   });
   it("cannot read or write team B files", async () => {
-    await bob.storage.from("team-files").upload(`${teamB.id}/thumbs/b-strat-1.webp`, new Blob(["b"], { type: "image/webp" }));
-    expect((await alice.storage.from("team-files").download(`${teamB.id}/thumbs/b-strat-1.webp`)).data).toBeNull();
+    await bob.storage.from("team-files").upload(`${teamB.id}/thumbs/${B1}.webp`, new Blob(["b"], { type: "image/webp" }));
+    expect((await alice.storage.from("team-files").download(`${teamB.id}/thumbs/${B1}.webp`)).data).toBeNull();
     expect((await alice.storage.from("team-files").upload(`${teamB.id}/images/x`, new Blob(["x"], { type: "image/png" }))).error).not.toBeNull();
     expect((await alice.storage.from("team-files").list(`${teamB.id}/thumbs`)).data ?? []).toHaveLength(0);
   });
@@ -261,7 +266,7 @@ describe("super admin", () => {
     const { data: u } = await carol.auth.getUser();
     await admin.rpc("remove_member", { p_team: teamA.id, p_user: u.user!.id });
     expect((await carol.from("strats").select("id")).data).toHaveLength(0);
-    expect((await carol.storage.from("team-files").download(`${teamA.id}/thumbs/a-strat-1.webp`)).data).toBeNull();
+    expect((await carol.storage.from("team-files").download(`${teamA.id}/thumbs/${A1}.webp`)).data).toBeNull();
   });
   it("rotating the code locks everyone out and the old code stops working", async () => {
     const t = await admin.rpc("create_team", { p_name: "Rotate me" });

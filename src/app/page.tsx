@@ -144,9 +144,7 @@ function Landing() {
         </div>
       </main>
 
-      <footer className="mx-auto w-full max-w-5xl px-4 pb-6">
-        <Disclaimer />
-      </footer>
+      <Disclaimer />
     </div>
   );
 }

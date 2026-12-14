@@ -1,47 +1,6 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { joinTeam, objectCenter, phaseObjects, watchErrors } from "./helpers";
 import { E2E_ADMIN } from "./local-supabase";
-
-type Obj = { id: string; type: string; x?: number; y?: number; text?: string };
-
-/** Objects of the active phase, read through the editor's debug hook. */
-async function phaseObjects(page: Page): Promise<Obj[]> {
-  return page.evaluate(() => {
-    const exo = (window as unknown as { __exo: { editor: { getState: () => { strat: { phases: { objects: Obj[] }[] }; phaseIndex: number } } } }).__exo;
-    const s = exo.editor.getState();
-    return s.strat.phases[s.phaseIndex].objects;
-  });
-}
-
-/** Screen position of an object, from its Konva node. */
-async function objectCenter(page: Page, id: string) {
-  return page.evaluate((objId) => {
-    const exo = (window as unknown as { __exo: { canvas: () => { stage: { findOne: (s: string) => { getClientRect: () => { x: number; y: number; width: number; height: number } }; container: () => HTMLElement } } } }).__exo;
-    const stage = exo.canvas().stage;
-    const r = stage.findOne(`#${objId}`).getClientRect();
-    const c = stage.container().getBoundingClientRect();
-    return { x: c.left + r.x + r.width / 2, y: c.top + r.y + r.height / 2 };
-  }, id);
-}
-
-/** Fails the test on any CSP violation or uncaught error in the page. */
-function watchErrors(page: Page, errors: string[]) {
-  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-  page.on("console", (m) => {
-    if (m.type() === "error" && /Content Security Policy|Refused to/.test(m.text())) errors.push(`csp: ${m.text()}`);
-  });
-}
-
-async function joinTeam(browser: Browser, code: string, name: string, errors: string[]) {
-  const ctx = await browser.newContext();
-  const page = await ctx.newPage();
-  watchErrors(page, errors);
-  await page.goto("/");
-  await page.getByLabel("Team code").fill(code);
-  await page.getByLabel("Your name in the team").fill(name);
-  await page.getByRole("button", { name: "Join team" }).click();
-  await expect(page).toHaveURL(/\/team\/\?t=/);
-  return { ctx, page };
-}
 
 test("admin creates a team; players join with the code and share strats; removed players lose access", async ({ browser }) => {
   const errors: string[] = [];
@@ -84,6 +43,19 @@ test("admin creates a team; players join with the code and share strats; removed
   const p1 = await joinTeam(browser, code, "Jett main", errors);
   const page = p1.page;
   await expect(page.getByRole("heading", { name: `${teamName} strats` })).toBeVisible();
+
+  // Disclaimer is centred at the bottom; the team menu fits its items on one line each.
+  const disclaimer = page.getByTestId("disclaimer");
+  await expect(disclaimer).toHaveCSS("text-align", "center");
+  const vp = page.viewportSize()!;
+  const dBox = (await disclaimer.boundingBox())!;
+  expect(Math.abs(dBox.x + dBox.width / 2 - vp.width / 2)).toBeLessThan(4);
+  await page.getByTestId("team-menu").click();
+  for (const item of ["Change my name", "Switch or join team"]) {
+    const box = (await page.getByRole("menuitem", { name: item }).boundingBox())!;
+    expect(box.height, item).toBeLessThan(40); // one line, not wrapped
+  }
+  await page.keyboard.press("Escape");
   await page.getByTestId("new-strat").first().click();
   await page.getByLabel("Name").fill("E2E Ascent A exec");
   await page.getByTestId("map-Ascent").click();
@@ -131,6 +103,38 @@ test("admin creates a team; players join with the code and share strats; removed
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("inline-text-editor")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Agents" })).toHaveAttribute("aria-selected", "true");
+
+  // Zoomed in, dragging empty map space moves the view without moving or selecting anything.
+  await page.getByTestId("tool-select").click();
+  await page.keyboard.press("=");
+  await page.keyboard.press("=");
+  const stagePos = () => page.evaluate(() => {
+    const st = (window as unknown as { __exo: { canvas: () => { stage: { x: () => number; y: () => number } } } }).__exo.canvas().stage;
+    return { x: st.x(), y: st.y() };
+  });
+  const before = await stagePos();
+  const objsBefore = JSON.stringify(await phaseObjects(page));
+  const empty = at(0.12, 0.5);
+  await page.mouse.move(empty.x, empty.y);
+  await page.mouse.down();
+  await page.mouse.move(empty.x + 150, empty.y + 80, { steps: 8 });
+  await page.mouse.up();
+  const after = await stagePos();
+  expect(after.x - before.x).toBeGreaterThan(100);
+  expect(after.y - before.y).toBeGreaterThan(50);
+  expect(JSON.stringify(await phaseObjects(page))).toBe(objsBefore);
+  // Shift + drag still box-selects.
+  await page.keyboard.press("f");
+  const tl = at(0.12, 0.04); // clear of the floating tool rail
+  const br = at(0.95, 0.95);
+  await page.keyboard.down("Shift");
+  await page.mouse.move(tl.x, tl.y);
+  await page.mouse.down();
+  await page.mouse.move(br.x, br.y, { steps: 8 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  expect(await page.evaluate(() => (window as unknown as { __exo: { editor: { getState: () => { selectedIds: string[] } } } }).__exo.editor.getState().selectedIds.length)).toBeGreaterThan(2);
+  await page.keyboard.press("Escape");
 
   // Phase 2 with the agent moved (with the pen tool active).
   await page.getByTestId("add-phase").click();
