@@ -7,6 +7,7 @@ import {
   Eraser,
   Hand,
   MapPin,
+  MessageSquarePlus,
   Minus,
   MousePointer2,
   Pencil,
@@ -34,6 +35,7 @@ const TOOLS: { tool: Tool; icon: LucideIcon; label: string }[] = [
   { tool: "text", icon: Type, label: "Text" },
   { tool: "icon", icon: MapPin, label: "Marker" },
   { tool: "lineup", icon: Crosshair, label: "Lineup (drag from stand spot to aim spot)" },
+  { tool: "comment", icon: MessageSquarePlus, label: "Comment (click to pin a note)" },
   { tool: "eraser", icon: Eraser, label: "Eraser (click or drag over objects)" },
 ];
 

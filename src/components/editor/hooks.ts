@@ -147,6 +147,7 @@ export const TOOL_KEYS: Partial<Record<Tool, string>> = {
   text: "T",
   icon: "M",
   lineup: "U",
+  comment: "C",
   eraser: "E",
 };
 
@@ -180,7 +181,9 @@ export function useEditorShortcuts(opts: { readOnly: boolean; onPlayToggle: () =
       if (mod && key === "d") return (e.preventDefault(), s.duplicateObjects(s.selectedIds));
       if (mod && key === "a") {
         e.preventDefault();
-        return s.select(s.strat?.phases[s.phaseIndex].objects.map((o) => o.id) ?? []);
+        // Hidden comments are left out, so Select all + Delete can't remove what isn't shown.
+        const all = s.strat?.phases[s.phaseIndex].objects ?? [];
+        return s.select(all.filter((o) => s.showComments || o.type !== "comment").map((o) => o.id));
       }
       if (mod) return;
 

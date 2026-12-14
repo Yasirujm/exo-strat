@@ -1,29 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useAgents } from "@/lib/game/api";
-import { getAbilityShape, EFFECT_COLORS } from "@/lib/game/abilityShapes";
-import { SLOT_KEY, SLOT_ORDER, type GameAgent } from "@/lib/game/types";
-import { useEditor } from "@/lib/strat/store";
+import type { GameAgent } from "@/lib/game/types";
+import { useActiveObjects, useEditor } from "@/lib/strat/store";
 import { cn } from "@/lib/utils";
-import { DRAG_MIME, type DragPayload } from "./canvas/dnd";
+import { AgentAbilities, dragProps } from "./AgentAbilities";
 import { TEAM_COLORS } from "./canvas/objects/common";
 
 const ROLES = ["Controller", "Duelist", "Initiator", "Sentinel"] as const;
-
-/** HTML drag source: the map canvas reads the payload on drop. */
-function dragProps(payload: DragPayload, onStart?: () => void) {
-  return {
-    draggable: true,
-    onDragStart: (e: React.DragEvent) => {
-      e.dataTransfer.setData(DRAG_MIME, JSON.stringify(payload));
-      e.dataTransfer.effectAllowed = "copy";
-      onStart?.();
-    },
-  };
-}
 
 export function AgentPanel() {
   const { data: agents, isLoading, error } = useAgents();
@@ -32,6 +19,14 @@ export function AgentPanel() {
   const [activeUuid, setActiveUuid] = useState<string | null>(null);
   const team = useEditor((s) => s.team);
   const set = useEditor((s) => s.set);
+  const selectedAgent = useSelectedAgent();
+
+  // Selecting an agent on the map shows that agent's abilities here.
+  const selectedAgentUuid = selectedAgent?.agentUuid;
+  const selectedAgentId = selectedAgent?.id;
+  useEffect(() => {
+    if (selectedAgentUuid) setActiveUuid(selectedAgentUuid);
+  }, [selectedAgentId, selectedAgentUuid]);
 
   const filtered = useMemo(
     () =>
@@ -109,38 +104,7 @@ export function AgentPanel() {
       </div>
 
       {active ? (
-        <div className="space-y-2 rounded-lg border bg-background/40 p-2.5">
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-semibold">{active.displayName}</p>
-            <p className="text-xs text-muted-foreground">{active.role?.displayName}</p>
-          </div>
-          <div className="grid grid-cols-4 gap-1.5">
-            {SLOT_ORDER.map((slot) => {
-              const ab = active.abilities.find((x) => x.slot === slot);
-              if (!ab) return <div key={slot} />;
-              const shape = getAbilityShape(ab.displayName);
-              return (
-                <button
-                  key={slot}
-                  type="button"
-                  title={`${ab.displayName}${shape ? "" : " (icon only)"}: drag onto the map`}
-                  data-testid={`ability-${ab.displayName}`}
-                  {...dragProps({ kind: "ability", agentUuid: active.uuid, slot })}
-                  className="flex cursor-grab flex-col items-center gap-1 rounded-lg border bg-muted/60 p-1.5 transition hover:bg-muted active:cursor-grabbing"
-                >
-                  <span className="relative flex size-8 items-center justify-center rounded-md" style={{ background: shape ? EFFECT_COLORS[shape.effect] + "33" : undefined }}>
-                    {ab.displayIcon && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img crossOrigin="anonymous" src={ab.displayIcon} alt="" className="size-6" draggable={false} />
-                    )}
-                    <kbd className="absolute -right-1 -bottom-1 rounded bg-background px-1 text-[9px] leading-tight text-muted-foreground">{SLOT_KEY[slot]}</kbd>
-                  </span>
-                  <span className="line-clamp-1 w-full text-center text-[10px] leading-tight">{ab.displayName}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <AgentAbilities agent={active} team={selectedAgent?.agentUuid === active.uuid ? selectedAgent.team : undefined} />
       ) : (
         <p className="text-xs text-muted-foreground">Click an agent to see their abilities.</p>
       )}
@@ -150,4 +114,15 @@ export function AgentPanel() {
       </p>
     </div>
   );
+}
+
+/** The agent placed on the map, when exactly one agent is selected. */
+export function useSelectedAgent() {
+  const objects = useActiveObjects();
+  const selectedIds = useEditor((s) => s.selectedIds);
+  return useMemo(() => {
+    if (selectedIds.length !== 1) return undefined;
+    const o = objects.find((x) => x.id === selectedIds[0]);
+    return o?.type === "agent" ? o : undefined;
+  }, [objects, selectedIds]);
 }

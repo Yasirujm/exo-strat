@@ -98,6 +98,16 @@ export const iconObject = z.object({
 });
 export type IconKind = (typeof ICON_KINDS)[number];
 
+/** A floating comment pinned to a map spot. Hidden from view with the top bar's comments toggle. */
+export const commentObject = z.object({
+  ...placed,
+  type: z.literal("comment"),
+  text: z.string().default(""),
+  color: z.string(),
+  author: z.string().optional(), // the writer's team display name
+  createdAt: num.optional(),
+});
+
 export const lineupObject = z.object({
   ...base,
   type: z.literal("lineup"),
@@ -121,6 +131,7 @@ export const canvasObject = z.discriminatedUnion("type", [
   textObject,
   iconObject,
   lineupObject,
+  commentObject,
 ]);
 
 export const phaseSchema = z.object({
@@ -153,15 +164,16 @@ export type ShapeObject = z.infer<typeof shapeObject>;
 export type TextObject = z.infer<typeof textObject>;
 export type IconObject = z.infer<typeof iconObject>;
 export type LineupObject = z.infer<typeof lineupObject>;
+export type CommentObject = z.infer<typeof commentObject>;
 export type CanvasObject = z.infer<typeof canvasObject>;
 export type Phase = z.infer<typeof phaseSchema>;
 export type Side = z.infer<typeof sideSchema>;
 export type Strat = z.infer<typeof stratSchema>;
 
 /** Objects positioned by a single x/y (can be rotated/scaled by the transformer). */
-export type PlacedObject = AgentObject | AbilityObject | ShapeObject | TextObject | IconObject;
+export type PlacedObject = AgentObject | AbilityObject | ShapeObject | TextObject | IconObject | CommentObject;
 export function isPlaced(o: CanvasObject): o is PlacedObject {
-  return o.type === "agent" || o.type === "ability" || o.type === "shape" || o.type === "text" || o.type === "icon";
+  return o.type === "agent" || o.type === "ability" || o.type === "shape" || o.type === "text" || o.type === "icon" || o.type === "comment";
 }
 
 export function parseStrat(data: unknown): Strat {
