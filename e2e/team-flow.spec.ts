@@ -1,47 +1,6 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { joinTeam, objectCenter, phaseObjects, watchErrors } from "./helpers";
 import { E2E_ADMIN } from "./local-supabase";
-
-type Obj = { id: string; type: string; x?: number; y?: number; text?: string };
-
-/** Objects of the active phase, read through the editor's debug hook. */
-async function phaseObjects(page: Page): Promise<Obj[]> {
-  return page.evaluate(() => {
-    const exo = (window as unknown as { __exo: { editor: { getState: () => { strat: { phases: { objects: Obj[] }[] }; phaseIndex: number } } } }).__exo;
-    const s = exo.editor.getState();
-    return s.strat.phases[s.phaseIndex].objects;
-  });
-}
-
-/** Screen position of an object, from its Konva node. */
-async function objectCenter(page: Page, id: string) {
-  return page.evaluate((objId) => {
-    const exo = (window as unknown as { __exo: { canvas: () => { stage: { findOne: (s: string) => { getClientRect: () => { x: number; y: number; width: number; height: number } }; container: () => HTMLElement } } } }).__exo;
-    const stage = exo.canvas().stage;
-    const r = stage.findOne(`#${objId}`).getClientRect();
-    const c = stage.container().getBoundingClientRect();
-    return { x: c.left + r.x + r.width / 2, y: c.top + r.y + r.height / 2 };
-  }, id);
-}
-
-/** Fails the test on any CSP violation or uncaught error in the page. */
-function watchErrors(page: Page, errors: string[]) {
-  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-  page.on("console", (m) => {
-    if (m.type() === "error" && /Content Security Policy|Refused to/.test(m.text())) errors.push(`csp: ${m.text()}`);
-  });
-}
-
-async function joinTeam(browser: Browser, code: string, name: string, errors: string[]) {
-  const ctx = await browser.newContext();
-  const page = await ctx.newPage();
-  watchErrors(page, errors);
-  await page.goto("/");
-  await page.getByLabel("Team code").fill(code);
-  await page.getByLabel("Your name in the team").fill(name);
-  await page.getByRole("button", { name: "Join team" }).click();
-  await expect(page).toHaveURL(/\/team\/\?t=/);
-  return { ctx, page };
-}
 
 test("admin creates a team; players join with the code and share strats; removed players lose access", async ({ browser }) => {
   const errors: string[] = [];

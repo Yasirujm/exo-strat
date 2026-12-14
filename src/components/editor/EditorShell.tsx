@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useStore } from "zustand";
 import { toast } from "sonner";
 import {
@@ -23,7 +24,6 @@ import {
   Image as ImageIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -36,11 +36,16 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useMap } from "@/lib/game/api";
 import { exportAllPhasesPng, exportCurrentPhasePng, exportJson } from "@/lib/export";
+import { colorFor, useLiveStrat } from "@/lib/realtime/liveStrat";
+import { TAB_ID, useTeamLive } from "@/lib/realtime/teamLive";
 import { redo, undo, useEditor } from "@/lib/strat/store";
+import { useWorkspace } from "@/lib/workspace";
 import { cn } from "@/lib/utils";
 import { AgentPanel } from "./AgentPanel";
 import { getCanvasHandle } from "./canvas/canvasHandle";
-import { useAutosave, useEditorShortcuts, usePlayback } from "./hooks";
+import { markStratDeleted, useAutosave, useEditorShortcuts, usePlayback } from "./hooks";
+import { CommittedInput } from "./CommittedField";
+import { LivePeers } from "./LivePeers";
 import { NotesPanel } from "./NotesPanel";
 import { PhaseBar } from "./PhaseBar";
 import { PropertiesPanel } from "./PropertiesPanel";
@@ -103,6 +108,26 @@ export function EditorShell({
   const [playing, togglePlay] = usePlayback();
 
   useAutosave(!readOnly);
+
+  // ---- Live collaboration (team workspaces only) ----
+  const router = useRouter();
+  const myName = useWorkspace((s) => s.teams.find((t) => t.teamId === teamId)?.displayName ?? (s.isAdmin ? "Admin" : ""));
+  const live = useLiveStrat({ teamId, stratId: strat.id, enabled: !readOnly && !!teamId && !!myName, onDeleted: markStratDeleted });
+  // "Who's here" comes from team presence (one presence channel per tab, not two).
+  const teamPresence = useMemo(() => (myName ? { name: myName, stratId: strat.id } : null), [myName, strat.id]);
+  const { online } = useTeamLive(readOnly ? null : (teamId ?? null), teamPresence, {
+    onRemoved: () => {
+      toast.error("You were removed from this team.");
+      router.replace("/?denied=1");
+    },
+  });
+  const peers = useMemo(
+    () =>
+      online
+        .filter((p) => p.stratId === strat.id && !p.key.endsWith(`:${TAB_ID}`))
+        .map((p) => ({ key: p.key, name: p.name, color: colorFor(p.name) })),
+    [online, strat.id],
+  );
   useEditorShortcuts({ readOnly, onPlayToggle: togglePlay });
 
   // Debug/test hook: lets end-to-end tests and the browser console inspect editor state.
@@ -150,10 +175,10 @@ export function EditorShell({
         {readOnly ? (
           <h1 className="min-w-0 truncate text-sm font-semibold">{strat.name}</h1>
         ) : (
-          <Input
+          <CommittedInput
             aria-label="Strat name"
             value={strat.name}
-            onChange={(e) => useEditor.getState().updateStrat({ name: e.target.value })}
+            onCommit={(name) => useEditor.getState().updateStrat({ name })}
             className="h-8 w-40 border-transparent bg-transparent font-semibold shadow-none hover:border-input sm:w-56 dark:bg-transparent"
           />
         )}
@@ -184,8 +209,17 @@ export function EditorShell({
           {!readOnly && (
             <>
               <span className="mr-2 hidden text-xs text-muted-foreground lg:inline" aria-live="polite" data-testid="save-status">
-                {saveError ? <span className="text-destructive">Not saved</span> : dirty ? "Saving…" : "Saved"}
+                {saveError === "deleted" ? (
+                  <span className="text-destructive">Deleted</span>
+                ) : saveError ? (
+                  <span className="text-destructive">Not saved</span>
+                ) : dirty ? (
+                  "Saving…"
+                ) : (
+                  "Saved"
+                )}
               </span>
+              {teamId && <LivePeers status={live.status} peers={peers} />}
               <IconButton label="Undo (Ctrl+Z)" onClick={undo} disabled={!canUndo}>
                 <Undo2 />
               </IconButton>

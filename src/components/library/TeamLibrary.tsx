@@ -17,9 +17,9 @@ import { StratCard } from "@/components/library/StratCard";
 import { useMaps } from "@/lib/game/api";
 import { importJsonFile } from "@/lib/export";
 import { cloneStrat } from "@/lib/strat/factory";
-import type { Strat } from "@/lib/strat/schema";
-import { getRepository } from "@/lib/storage";
+import { getRepository, type StratSummary } from "@/lib/storage";
 import { getLocalRepository } from "@/lib/storage/indexedDb";
+import { useLibraryEvents, useTeamLive } from "@/lib/realtime/teamLive";
 import { leaveTeam, renameMe } from "@/lib/supabase/auth";
 import { friendlyError } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
@@ -32,7 +32,7 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
   const { data: maps } = useMaps();
   const me = useWorkspace((s) => s.teams.find((t) => t.teamId === teamId));
   const isAdmin = useWorkspace((s) => s.isAdmin);
-  const [strats, setStrats] = useState<Strat[] | null>(null);
+  const [strats, setStrats] = useState<StratSummary[] | null>(null);
   const [query, setQuery] = useState("");
   const [mapFilter, setMapFilter] = useState(ALL);
   const [sideFilter, setSideFilter] = useState<"all" | "attack" | "defense">("all");
@@ -44,14 +44,74 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
   const fileRef = useRef<HTMLInputElement>(null);
   const repo = getRepository();
 
+  /** Full list: card fields only (no strat JSON), so it's a few KB however big the strats are. */
   const reload = useCallback(async () => {
     try {
-      setStrats(await repo.list());
+      setStrats(await repo.listSummaries());
     } catch (e) {
       toast.error(friendlyError(e));
       setStrats([]);
     }
   }, [repo]);
+
+  // ---- Live: update single cards when teammates save/delete; show who has which strat open ----
+  const pending = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  /** Re-fetch one card, at most once a second per strat, and only if it's actually newer. */
+  const refreshOne = useCallback(
+    (id: string, revision?: number) => {
+      if (pending.current.has(id)) return;
+      pending.current.set(
+        id,
+        setTimeout(async () => {
+          pending.current.delete(id);
+          const known = strats?.find((x) => x.id === id);
+          if (known && revision !== undefined && known.revision >= revision) return;
+          try {
+            const summary = await repo.getSummary(id);
+            setStrats((list) => {
+              const rest = (list ?? []).filter((x) => x.id !== id);
+              return summary ? [summary, ...rest].sort((a, b) => b.updatedAt - a.updatedAt) : rest;
+            });
+          } catch {
+            // Next save notice or a reload will catch up.
+          }
+        }, 1000),
+      );
+    },
+    [repo, strats],
+  );
+  const removeLocal = useCallback((id: string) => setStrats((list) => (list ?? []).filter((x) => x.id !== id)), []);
+  useLibraryEvents(teamId, {
+    onStratSaved: (e) => refreshOne(e.id, e.revision),
+    onStratDeleted: (e) => removeLocal(e.id),
+  });
+  useEffect(() => {
+    const timers = pending.current;
+    return () => timers.forEach((t) => clearTimeout(t));
+  }, []);
+
+  const presenceMe = useMemo(() => {
+    const name = me?.displayName ?? (isAdmin ? "Admin" : "");
+    return name ? { name, stratId: null } : null;
+  }, [me?.displayName, isAdmin]);
+  const { online } = useTeamLive(teamId, presenceMe, {
+    onRemoved: () => {
+      toast.error("You were removed from this team.");
+      forgetLastTeam();
+      router.replace("/?denied=1");
+    },
+  });
+  const editorsByStrat = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const p of online) {
+      if (!p.stratId) continue;
+      const names = m.get(p.stratId) ?? [];
+      if (!names.includes(p.name)) names.push(p.name);
+      m.set(p.stratId, names);
+    }
+    return m;
+  }, [online]);
+  const onlineNames = useMemo(() => [...new Set(online.map((p) => p.name))], [online]);
 
   useEffect(() => {
     void reload();
@@ -77,6 +137,13 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
   });
 
   const editorHref = (id: string) => `/editor/?t=${teamId}&id=${id}`;
+
+  /** Full strat, only when a card action needs it (duplicate, rename, export, public link). */
+  const loadFull = async (id: string) => {
+    const full = await repo.get(id);
+    if (!full) throw new Error("not_found");
+    return full;
+  };
 
   const onImportFile = async (file: File) => {
     try {
@@ -179,7 +246,14 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{teamName} strats</h1>
-          <p className="text-sm text-muted-foreground">Shared with everyone in the team. Changes save automatically.</p>
+          <p className="text-sm text-muted-foreground">
+            Shared with everyone in the team. Changes save automatically and show up live.
+            {onlineNames.length > 0 && (
+              <span className="ml-2 inline-flex items-center gap-1.5 text-emerald-300" data-testid="online-now">
+                <span className="size-1.5 rounded-full bg-emerald-400" /> Online: {onlineNames.join(", ")}
+              </span>
+            )}
+          </p>
         </div>
 
         {localCount > 0 && (
@@ -255,20 +329,23 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
                 key={s.id}
                 strat={s}
                 href={editorHref(s.id)}
-                updatedBy={repo.getMeta(s.id)?.updatedBy}
+                editors={editorsByStrat.get(s.id)}
                 map={mapById.get(s.mapUuid)}
+                loadFull={() => loadFull(s.id)}
                 onDuplicate={async () => {
                   try {
-                    await repo.put(cloneStrat(s, { name: `${s.name} (copy)` }));
-                    await reload();
+                    const copy = cloneStrat(await loadFull(s.id), { name: `${s.name} (copy)` });
+                    await repo.put(copy);
+                    refreshOne(copy.id);
                   } catch (e) {
                     toast.error(friendlyError(e));
                   }
                 }}
                 onRename={async (name) => {
                   try {
-                    await repo.put({ ...s, name, updatedAt: Date.now() });
-                    await reload();
+                    const full = await loadFull(s.id);
+                    await repo.put({ ...full, name, updatedAt: Date.now() });
+                    refreshOne(s.id);
                   } catch (e) {
                     toast.error(friendlyError(e));
                   }
@@ -276,7 +353,7 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
                 onDelete={async () => {
                   try {
                     await repo.remove(s.id);
-                    await reload();
+                    removeLocal(s.id);
                     toast.success("Strat deleted");
                   } catch (e) {
                     toast.error(friendlyError(e));

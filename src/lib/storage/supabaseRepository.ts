@@ -12,11 +12,66 @@ export class ConflictError extends Error {
   }
 }
 
+/** The strat no longer exists (someone deleted it). */
+export class DeletedError extends Error {
+  constructor() {
+    super("This strat was deleted.");
+    this.name = "DeletedError";
+  }
+}
+
 export interface StratMeta {
   createdBy: string;
   updatedBy: string;
   revision: number;
 }
+
+/** What a library card needs. Fetched without the strat JSON, so listing a library is a few KB. */
+export interface StratSummary {
+  id: string;
+  name: string;
+  mapUuid: string;
+  side: "attack" | "defense";
+  tags: string[];
+  phaseCount: number;
+  objectCount: number;
+  updatedAt: number;
+  updatedBy: string;
+  revision: number;
+}
+
+interface SummaryRow {
+  id: string;
+  name: string;
+  map_uuid: string;
+  side: string;
+  tags: string[];
+  phase_count: number;
+  object_count: number;
+  updated_at: string;
+  updated_by_name: string;
+  revision: number;
+}
+
+const SUMMARY_COLUMNS = "id, name, map_uuid, side, tags, phase_count, object_count, updated_at, updated_by_name, revision";
+
+function toSummary(r: SummaryRow): StratSummary {
+  return {
+    id: r.id,
+    name: r.name,
+    mapUuid: r.map_uuid,
+    side: r.side === "defense" ? "defense" : "attack",
+    tags: r.tags ?? [],
+    phaseCount: r.phase_count,
+    objectCount: r.object_count,
+    updatedAt: Date.parse(r.updated_at),
+    updatedBy: r.updated_by_name,
+    revision: r.revision,
+  };
+}
+
+/** Signed thumbnail URLs are reused for this long so cards don't re-download images. */
+const THUMB_URL_TTL_S = 60 * 60;
 
 interface StratRow {
   id: string;
@@ -31,6 +86,7 @@ export class SupabaseRepository implements StratRepository {
   private meta = new Map<string, StratMeta>();
   /** Saves of one strat run one after another so revisions never race each other. */
   private queues = new Map<string, Promise<unknown>>();
+  private thumbUrls = new Map<string, { url: string; expires: number }>();
 
   constructor(
     private sb: SupabaseClient,
@@ -56,6 +112,23 @@ export class SupabaseRepository implements StratRepository {
       .order("updated_at", { ascending: false });
     if (error) throw error;
     return (data as StratRow[]).map((r) => this.remember(r)).filter((s): s is Strat => !!s);
+  }
+
+  /** Library listing: card fields only, newest first. */
+  async listSummaries(): Promise<StratSummary[]> {
+    const { data, error } = await this.sb
+      .from("strats")
+      .select(SUMMARY_COLUMNS)
+      .eq("team_id", this.teamId)
+      .order("updated_at", { ascending: false });
+    if (error) throw error;
+    return (data as SummaryRow[]).map(toSummary);
+  }
+
+  async getSummary(id: string): Promise<StratSummary | undefined> {
+    const { data, error } = await this.sb.from("strats").select(SUMMARY_COLUMNS).eq("team_id", this.teamId).eq("id", id).maybeSingle();
+    if (error) throw error;
+    return data ? toSummary(data as SummaryRow) : undefined;
   }
 
   async get(id: string): Promise<Strat | undefined> {
@@ -91,10 +164,25 @@ export class SupabaseRepository implements StratRepository {
     this.meta.set(strat.id, { createdBy: known?.createdBy ?? "", updatedBy: known?.updatedBy ?? "", revision: data as number });
   }
 
+  /**
+   * Save over whatever is stored now. Only for live co-editing, where every editor already has the
+   * others' changes merged in, so a revision conflict just means someone else saved first.
+   * Never re-creates a strat that was deleted.
+   */
+  async forceSave(strat: Strat): Promise<void> {
+    const { data, error } = await this.sb.rpc("strat_revision", { p_team: this.teamId, p_id: strat.id });
+    if (error) throw error;
+    if (data === null || data === undefined) throw new DeletedError();
+    const known = this.meta.get(strat.id);
+    this.meta.set(strat.id, { createdBy: known?.createdBy ?? "", updatedBy: known?.updatedBy ?? "", revision: data as number });
+    await this.put(strat);
+  }
+
   async remove(id: string): Promise<void> {
     const { error } = await this.sb.from("strats").delete().eq("team_id", this.teamId).eq("id", id);
     if (error) throw error;
     this.meta.delete(id);
+    this.thumbUrls.delete(id);
     await this.sb.storage.from(TEAM_BUCKET).remove([this.thumbPath(id)]);
   }
 
@@ -106,10 +194,14 @@ export class SupabaseRepository implements StratRepository {
     return `${this.teamId}/images/${id}`;
   }
 
-  /** Short-lived signed URL (the bucket is private). */
+  /** Signed URL (the bucket is private), cached so re-renders don't create new URLs/downloads. */
   async getThumbnail(id: string): Promise<string | undefined> {
-    const { data } = await this.sb.storage.from(TEAM_BUCKET).createSignedUrl(this.thumbPath(id), 60 * 30);
-    return data?.signedUrl;
+    const cached = this.thumbUrls.get(id);
+    if (cached && cached.expires > Date.now()) return cached.url;
+    const { data } = await this.sb.storage.from(TEAM_BUCKET).createSignedUrl(this.thumbPath(id), THUMB_URL_TTL_S);
+    if (!data?.signedUrl) return undefined;
+    this.thumbUrls.set(id, { url: data.signedUrl, expires: Date.now() + (THUMB_URL_TTL_S - 60) * 1000 });
+    return data.signedUrl;
   }
 
   async putThumbnail(id: string, dataUrl: string): Promise<void> {
