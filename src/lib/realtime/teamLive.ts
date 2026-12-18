@@ -10,7 +10,7 @@ import { getSupabase } from "@/lib/supabase/client";
  *
  *   team:<id>   presence only (who's online / which strat they have open) + rare member_removed.
  *               Presence only sends on join, leave or when someone opens another strat.
- *   lib:<id>    strat_saved / strat_deleted, joined ONLY by library pages (see useLibraryEvents).
+ *   lib:<id>    strat_saved / strat_deleted / strat_filed / folders_changed, joined ONLY by library pages (see useLibraryEvents).
  *               Editors never receive save notices.
  *
  * All channels are private: the database only lets team members (or the admin) join.
@@ -100,9 +100,13 @@ export function useTeamLive(teamId: string | null, me: { name: string; stratId?:
 export interface LibraryEvents {
   onStratSaved?: (e: { id: string; revision: number; by: string }) => void;
   onStratDeleted?: (e: { id: string }) => void;
+  /** Moved to another folder, archived or restored. Carries the new values. */
+  onStratFiled?: (e: { id: string; folder_id: string | null; archived: boolean }) => void;
+  /** A folder was created, renamed or deleted. */
+  onFoldersChanged?: () => void;
 }
 
-/** Save/delete notices for library pages (lib:<team>). Carries ids only, never strat content. */
+/** Save/delete/filing notices for library pages (lib:<team>). Carries ids only, never strat content. */
 export function useLibraryEvents(teamId: string | null, handlers: LibraryEvents) {
   const ref = useRef(handlers);
   ref.current = handlers;
@@ -119,6 +123,8 @@ export function useLibraryEvents(teamId: string | null, handlers: LibraryEvents)
         .channel(`lib:${teamId}`, { config: { private: true } })
         .on("broadcast", { event: "strat_saved" }, ({ payload }) => ref.current.onStratSaved?.(payload))
         .on("broadcast", { event: "strat_deleted" }, ({ payload }) => ref.current.onStratDeleted?.(payload))
+        .on("broadcast", { event: "strat_filed" }, ({ payload }) => ref.current.onStratFiled?.(payload))
+        .on("broadcast", { event: "folders_changed" }, () => ref.current.onFoldersChanged?.())
         .subscribe();
     })();
     return () => {

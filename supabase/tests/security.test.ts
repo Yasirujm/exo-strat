@@ -255,6 +255,66 @@ describe("member of team A", () => {
   });
 });
 
+describe("library folders", () => {
+  it("members create, rename and file strats into their own team's folders", async () => {
+    const f = await alice.rpc("create_folder", { p_team: teamA.id, p_name: "  Retakes  " });
+    expect(f.error).toBeNull();
+    const { data: list } = await alice.from("strat_folders").select("id, name").eq("team_id", teamA.id);
+    expect(list).toContainEqual({ id: f.data, name: "Retakes" });
+    expect((await alice.rpc("create_folder", { p_team: teamA.id, p_name: "retakes" })).error?.message).toContain("folder_exists");
+    expect((await alice.rpc("rename_folder", { p_team: teamA.id, p_folder: f.data, p_name: "Retakes v2" })).error).toBeNull();
+    expect((await alice.rpc("set_strat_folder", { p_team: teamA.id, p_id: A1, p_folder: f.data })).error).toBeNull();
+    expect((await alice.rpc("set_strat_archived", { p_team: teamA.id, p_id: A1, p_archived: true })).error).toBeNull();
+    const row = await alice.from("strats").select("folder_id, archived").eq("id", A1).single();
+    expect(row.data).toEqual({ folder_id: f.data, archived: true });
+  });
+
+  it("rejects bad folder names", async () => {
+    for (const name of ["", "   ", "x".repeat(41), "bad\u0007name"]) {
+      const r = await alice.rpc("create_folder", { p_team: teamA.id, p_name: name });
+      expect(r.error?.message, JSON.stringify(name)).toContain("invalid_folder_name");
+    }
+  });
+
+  it("deleting a folder keeps its strats (they go back to Unfiled)", async () => {
+    const f = await alice.rpc("create_folder", { p_team: teamA.id, p_name: `Temp ${RUN}` });
+    await alice.rpc("set_strat_folder", { p_team: teamA.id, p_id: A1, p_folder: f.data });
+    expect((await alice.rpc("delete_folder", { p_team: teamA.id, p_folder: f.data })).error).toBeNull();
+    const row = await alice.from("strats").select("id, folder_id").eq("id", A1).single();
+    expect(row.data).toEqual({ id: A1, folder_id: null });
+  });
+
+  it("other teams cannot see, use, rename or delete a team's folders", async () => {
+    const f = await alice.rpc("create_folder", { p_team: teamA.id, p_name: `Private ${RUN}` });
+    expect((await bob.from("strat_folders").select("id").eq("team_id", teamA.id)).data).toHaveLength(0);
+    expect((await bob.rpc("create_folder", { p_team: teamA.id, p_name: "x" })).error?.message).toContain("forbidden");
+    expect((await bob.rpc("rename_folder", { p_team: teamA.id, p_folder: f.data, p_name: "pwned" })).error?.message).toContain("forbidden");
+    expect((await bob.rpc("delete_folder", { p_team: teamA.id, p_folder: f.data })).error?.message).toContain("forbidden");
+    // Posing as their own team with A's folder id or strat id changes nothing.
+    await bob.rpc("rename_folder", { p_team: teamB.id, p_folder: f.data, p_name: "pwned" });
+    await bob.rpc("delete_folder", { p_team: teamB.id, p_folder: f.data });
+    expect((await bob.rpc("set_strat_folder", { p_team: teamB.id, p_id: B1, p_folder: f.data })).error?.message).toContain("not_found");
+    expect((await bob.rpc("set_strat_archived", { p_team: teamA.id, p_id: A1, p_archived: false })).error?.message).toContain("forbidden");
+    expect((await bob.rpc("set_strat_folder", { p_team: teamB.id, p_id: A1, p_folder: null })).error?.message).toContain("not_found");
+    const still = await alice.from("strat_folders").select("name").eq("id", f.data).single();
+    expect(still.data?.name).toBe(`Private ${RUN}`);
+  });
+
+  it("folders and filing cannot be written directly, only through the functions", async () => {
+    expect((await alice.from("strat_folders").insert({ team_id: teamA.id, name: "direct" })).error).not.toBeNull();
+    expect((await alice.from("strats").update({ archived: false }).eq("id", A1)).error).not.toBeNull();
+  });
+
+  it("devices without a team and no-session clients get nothing", async () => {
+    const stranger = await anonymousClient();
+    expect((await stranger.from("strat_folders").select("id")).data ?? []).toHaveLength(0);
+    expect((await stranger.rpc("create_folder", { p_team: teamA.id, p_name: "x" })).error?.message).toContain("forbidden");
+    const nobody = newClient();
+    expect((await nobody.rpc("create_folder", { p_team: teamA.id, p_name: "x" })).error).not.toBeNull();
+    expect((await nobody.from("strat_folders").select("id")).error).not.toBeNull();
+  });
+});
+
 describe("super admin", () => {
   it("lists teams and members", async () => {
     const t = await admin.rpc("admin_list_teams");

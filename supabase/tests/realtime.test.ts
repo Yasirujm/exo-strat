@@ -165,6 +165,41 @@ describe("live events", () => {
     expect(data).toEqual({ id: RT2, phase_count: 2, object_count: 3 });
   });
 
+  it("filing (folder / archive) is announced as strat_filed, not as a save, and folder edits as folders_changed", async () => {
+    const RT3 = `rt3-${crypto.randomUUID().slice(0, 8)}`;
+    await alice.rpc("save_strat", { p_id: RT3, p_team: teamA.id, p_data: strat(RT3), p_expected_revision: null });
+    const events = ["strat_saved", "strat_filed", "folders_changed"];
+    // A fresh teammate: a client re-using a topic it already joined would get the old channel back.
+    const fay = await member(teamA.code, "Fay");
+    const listener = await join(fay, `lib:${teamA.id}`, { events });
+    const editorTab = await join(fay, `strat:${teamA.id}:${RT3}`, { events });
+    const outsider = await join(await member(teamB.code, "Ben"), `lib:${teamB.id}`, { events });
+    expect(listener.status).toBe("SUBSCRIBED");
+
+    const folder = await alice.rpc("create_folder", { p_team: teamA.id, p_name: `RT ${RT3}` });
+    expect(folder.error).toBeNull();
+    expect(await until(() => listener.received.some((m) => m.event === "folders_changed"))).toBe(true);
+
+    await alice.rpc("set_strat_folder", { p_team: teamA.id, p_id: RT3, p_folder: folder.data });
+    await alice.rpc("set_strat_archived", { p_team: teamA.id, p_id: RT3, p_archived: true });
+    expect(await until(() => listener.received.filter((m) => m.event === "strat_filed").length === 2)).toBe(true);
+    const filed = listener.received.filter((m) => m.event === "strat_filed").map((m) => m.payload);
+    expect(filed[0]).toEqual({ id: RT3, folder_id: folder.data, archived: false });
+    expect(filed[1]).toEqual({ id: RT3, folder_id: folder.data, archived: true });
+
+    // Deleting the folder un-files the strat (one more strat_filed) and tells libraries.
+    await alice.rpc("delete_folder", { p_team: teamA.id, p_folder: folder.data });
+    expect(await until(() => listener.received.filter((m) => m.event === "strat_filed").length === 3)).toBe(true);
+    expect(listener.received.filter((m) => m.event === "strat_filed")[2].payload).toEqual({ id: RT3, folder_id: null, archived: true });
+
+    // Filing is not an edit: same revision, no save notice; editors and other teams hear nothing.
+    const { data } = await ann.from("strats").select("revision, folder_id, archived").eq("id", RT3).single();
+    expect(data).toEqual({ revision: 1, folder_id: null, archived: true });
+    expect(listener.received.filter((m) => m.event === "strat_saved")).toHaveLength(0);
+    expect(editorTab.received).toEqual([]);
+    expect(outsider.received).toEqual([]);
+  });
+
   it("live patches reach teammates in the same strat", async () => {
     const recv = await join(ann, `strat:${teamA.id}:s2`, { events: ["patch"] });
     const send = await join(alice, `strat:${teamA.id}:s2`);
