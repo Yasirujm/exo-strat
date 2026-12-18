@@ -12,12 +12,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { FolderBar, VIEW_ALL, VIEW_ARCHIVED, VIEW_UNFILED, type LibraryView } from "@/components/library/FolderBar";
 import { NewStratDialog } from "@/components/library/NewStratDialog";
 import { StratCard } from "@/components/library/StratCard";
 import { useMaps } from "@/lib/game/api";
 import { importJsonFile } from "@/lib/export";
 import { cloneStrat } from "@/lib/strat/factory";
-import { getRepository, type StratSummary } from "@/lib/storage";
+import { getRepository, type StratFolder, type StratSummary } from "@/lib/storage";
 import { getLocalRepository } from "@/lib/storage/indexedDb";
 import { useLibraryEvents, useTeamLive } from "@/lib/realtime/teamLive";
 import { leaveTeam, renameMe } from "@/lib/supabase/auth";
@@ -27,12 +28,34 @@ import { forgetLastTeam, useWorkspace } from "@/lib/workspace";
 
 const ALL = "__all";
 
+/** Which folder the library shows, kept per team for this tab so coming back from the editor keeps it. */
+const viewKey = (teamId: string) => `exo:library-view:${teamId}`;
+function savedView(teamId: string): LibraryView {
+  try {
+    return sessionStorage.getItem(viewKey(teamId)) ?? VIEW_ALL;
+  } catch {
+    return VIEW_ALL;
+  }
+}
+
+/** Does a strat belong in this library view? Archived strats only show under Archived. */
+function inView(s: StratSummary, view: LibraryView): boolean {
+  if (view === VIEW_ARCHIVED) return s.archived;
+  if (s.archived) return false;
+  if (view === VIEW_ALL) return true;
+  if (view === VIEW_UNFILED) return !s.folderId;
+  return s.folderId === view;
+}
+
 export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: string }) {
   const router = useRouter();
   const { data: maps } = useMaps();
   const me = useWorkspace((s) => s.teams.find((t) => t.teamId === teamId));
   const isAdmin = useWorkspace((s) => s.isAdmin);
   const [strats, setStrats] = useState<StratSummary[] | null>(null);
+  const [folders, setFolders] = useState<StratFolder[]>([]);
+  const [foldersLoaded, setFoldersLoaded] = useState(false);
+  const [view, setViewState] = useState<LibraryView>(VIEW_ALL);
   const [query, setQuery] = useState("");
   const [mapFilter, setMapFilter] = useState(ALL);
   const [sideFilter, setSideFilter] = useState<"all" | "attack" | "defense">("all");
@@ -53,6 +76,35 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
       setStrats([]);
     }
   }, [repo]);
+
+  const reloadFolders = useCallback(async () => {
+    try {
+      setFolders(await repo.listFolders());
+      setFoldersLoaded(true);
+    } catch {
+      // Folders are optional chrome; the strat list still works without them.
+    }
+  }, [repo]);
+
+  const setView = useCallback(
+    (v: LibraryView) => {
+      setViewState(v);
+      try {
+        sessionStorage.setItem(viewKey(teamId), v);
+      } catch {
+        // Private mode: the view just isn't remembered.
+      }
+    },
+    [teamId],
+  );
+  useEffect(() => setViewState(savedView(teamId)), [teamId]);
+
+  /** Local copy of a filing change (ours, or a teammate's via strat_filed). */
+  const fileLocal = useCallback(
+    (id: string, change: Partial<Pick<StratSummary, "folderId" | "archived">>) =>
+      setStrats((list) => list && list.map((x) => (x.id === id ? { ...x, ...change } : x))),
+    [],
+  );
 
   // ---- Live: update single cards when teammates save/delete; show who has which strat open ----
   const pending = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -84,6 +136,11 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
   useLibraryEvents(teamId, {
     onStratSaved: (e) => refreshOne(e.id, e.revision),
     onStratDeleted: (e) => removeLocal(e.id),
+    onStratFiled: (e) => {
+      if (strats?.some((x) => x.id === e.id)) fileLocal(e.id, { folderId: e.folder_id ?? null, archived: !!e.archived });
+      else refreshOne(e.id);
+    },
+    onFoldersChanged: () => void reloadFolders(),
   });
   useEffect(() => {
     const timers = pending.current;
@@ -115,17 +172,76 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
 
   useEffect(() => {
     void reload();
+    void reloadFolders();
     getLocalRepository()
       .list()
       .then((l) => setLocalCount(l.length))
       .catch(() => setLocalCount(0));
-  }, [reload]);
+  }, [reload, reloadFolders]);
+
+  // A folder deleted elsewhere: its strats are Unfiled now, and we stop showing it.
+  const folderIds = useMemo(() => new Set(folders.map((f) => f.id)), [folders]);
+  const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders]);
+  const isFolderView = view !== VIEW_ALL && view !== VIEW_UNFILED && view !== VIEW_ARCHIVED;
+  const currentFolderId = isFolderView ? view : null;
+  useEffect(() => {
+    if (foldersLoaded && isFolderView && !folderIds.has(view)) setView(VIEW_ALL);
+  }, [foldersLoaded, isFolderView, folderIds, view, setView]);
+
+  const counts = useMemo(() => {
+    const m = new Map<string, number>([
+      [VIEW_ALL, 0],
+      [VIEW_UNFILED, 0],
+      [VIEW_ARCHIVED, 0],
+    ]);
+    for (const s of strats ?? []) {
+      if (s.archived) {
+        m.set(VIEW_ARCHIVED, m.get(VIEW_ARCHIVED)! + 1);
+        continue;
+      }
+      m.set(VIEW_ALL, m.get(VIEW_ALL)! + 1);
+      const key = s.folderId && folderIds.has(s.folderId) ? s.folderId : VIEW_UNFILED;
+      m.set(key, (m.get(key) ?? 0) + 1);
+    }
+    return m;
+  }, [strats, folderIds]);
+
+  /** Move (and un-archive, so it shows up where it was sent). */
+  const moveStrat = async (id: string, folderId: string | null) => {
+    const s = strats?.find((x) => x.id === id);
+    if (!s) return;
+    try {
+      if (s.folderId !== folderId) await repo.setStratFolder(id, folderId);
+      if (s.archived) await repo.setStratArchived(id, false);
+      fileLocal(id, { folderId, archived: false });
+      toast.success(`Moved "${s.name}" to ${folderId ? (folderById.get(folderId)?.name ?? "folder") : "Unfiled"}`);
+    } catch (e) {
+      toast.error(friendlyError(e));
+    }
+  };
+
+  const archiveStrat = async (id: string, archived: boolean) => {
+    const s = strats?.find((x) => x.id === id);
+    if (!s || s.archived === archived) return;
+    try {
+      await repo.setStratArchived(id, archived);
+      fileLocal(id, { archived });
+      if (archived) {
+        toast.success(`Archived "${s.name}"`, { action: { label: "Undo", onClick: () => void archiveStrat(id, false) } });
+      } else {
+        toast.success(`Restored "${s.name}"`);
+      }
+    } catch (e) {
+      toast.error(friendlyError(e));
+    }
+  };
 
   const mapById = useMemo(() => new Map((maps ?? []).map((m) => [m.uuid, m])), [maps]);
   const allTags = useMemo(() => [...new Set((strats ?? []).flatMap((s) => s.tags))].sort(), [strats]);
   const usedMaps = useMemo(() => [...new Set((strats ?? []).map((s) => s.mapUuid))], [strats]);
 
-  const visible = (strats ?? []).filter((s) => {
+  const inScope = (strats ?? []).filter((s) => inView(s, view));
+  const visible = inScope.filter((s) => {
     const q = query.trim().toLowerCase();
     const mapName = mapById.get(s.mapUuid)?.displayName.toLowerCase() ?? "";
     return (
@@ -148,6 +264,7 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
   const onImportFile = async (file: File) => {
     try {
       const strat = await importJsonFile(file);
+      if (currentFolderId) await repo.setStratFolder(strat.id, currentFolderId).catch(() => undefined);
       toast.success(`Imported "${strat.name}"`);
       router.push(editorHref(strat.id));
     } catch (e) {
@@ -238,7 +355,7 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
                 e.target.value = "";
               }}
             />
-            <NewStratDialog teamId={teamId} />
+            <NewStratDialog teamId={teamId} folderId={currentFolderId} />
           </div>
         </div>
       </header>
@@ -266,6 +383,52 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
               Import into {teamName}
             </Button>
           </div>
+        )}
+
+        {strats && (strats.length > 0 || folders.length > 0) && (
+          <FolderBar
+            folders={folders}
+            counts={counts}
+            view={view}
+            onView={setView}
+            onCreate={async (name) => {
+              try {
+                const id = await repo.createFolder(name);
+                await reloadFolders();
+                setView(id);
+                return true;
+              } catch (e) {
+                toast.error(friendlyError(e));
+                return false;
+              }
+            }}
+            onRename={async (id, name) => {
+              try {
+                await repo.renameFolder(id, name);
+                await reloadFolders();
+                return true;
+              } catch (e) {
+                toast.error(friendlyError(e));
+                return false;
+              }
+            }}
+            onDelete={async (id) => {
+              try {
+                await repo.deleteFolder(id);
+                setStrats((list) => list && list.map((x) => (x.folderId === id ? { ...x, folderId: null } : x)));
+                setFolders((list) => list.filter((f) => f.id !== id));
+                setView(VIEW_ALL);
+                toast.success("Folder deleted. Its strats are in Unfiled.");
+              } catch (e) {
+                toast.error(friendlyError(e));
+              }
+            }}
+            onDropStrat={(id, target) => {
+              if (target === VIEW_ARCHIVED) void archiveStrat(id, true);
+              else if (target === VIEW_UNFILED) void moveStrat(id, null);
+              else if (target !== VIEW_ALL) void moveStrat(id, target);
+            }}
+          />
         )}
 
         {strats && strats.length > 0 && (
@@ -320,6 +483,16 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
             </p>
             <NewStratDialog teamId={teamId} />
           </div>
+        ) : inScope.length === 0 ? (
+          <p className="py-10 text-center text-sm text-muted-foreground" data-testid="empty-view">
+            {view === VIEW_ARCHIVED
+              ? "Nothing archived. Archive old strats from a card's menu to tidy the library without deleting them."
+              : view === VIEW_UNFILED
+                ? "Every strat is in a folder."
+                : view === VIEW_ALL
+                  ? "Every strat is archived. Open Archived to see them."
+                  : "This folder is empty. Drag a strat onto it, or use Move to in a card's menu."}
+          </p>
         ) : visible.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">No strats match these filters.</p>
         ) : (
@@ -332,10 +505,16 @@ export function TeamLibrary({ teamId, teamName }: { teamId: string; teamName: st
                 editors={editorsByStrat.get(s.id)}
                 map={mapById.get(s.mapUuid)}
                 loadFull={() => loadFull(s.id)}
+                folders={folders}
+                folderName={view === VIEW_ALL || view === VIEW_ARCHIVED ? folderById.get(s.folderId ?? "")?.name : undefined}
+                onMove={(folderId) => void moveStrat(s.id, folderId)}
+                onArchive={(archived) => void archiveStrat(s.id, archived)}
                 onDuplicate={async () => {
                   try {
                     const copy = cloneStrat(await loadFull(s.id), { name: `${s.name} (copy)` });
                     await repo.put(copy);
+                    // The copy goes next to the original (not archived, so it's visible).
+                    if (s.folderId) await repo.setStratFolder(copy.id, s.folderId).catch(() => undefined);
                     refreshOne(copy.id);
                   } catch (e) {
                     toast.error(friendlyError(e));

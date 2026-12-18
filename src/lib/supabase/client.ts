@@ -37,6 +37,9 @@ export function friendlyError(error: unknown): string {
     forbidden: "You don't have access to that.",
     strat_conflict: "Someone else saved this strat first.",
     not_found: "That doesn't exist any more.",
+    folder_exists: "There's already a folder with that name.",
+    invalid_folder_name: "Folder names must be 1–40 characters.",
+    too_many_folders: "This team has reached the limit of 100 folders.",
     "Invalid login credentials": "Wrong username or password.",
     "Anonymous sign-ins are disabled": "Joining teams is turned off on this server (anonymous sign-ins are disabled).",
   };

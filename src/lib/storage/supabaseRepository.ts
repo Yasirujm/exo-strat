@@ -38,6 +38,15 @@ export interface StratSummary {
   updatedAt: number;
   updatedBy: string;
   revision: number;
+  /** Library folder; null = Unfiled. Not part of the strat JSON. */
+  folderId: string | null;
+  archived: boolean;
+}
+
+/** A named library folder, shared by the whole team. */
+export interface StratFolder {
+  id: string;
+  name: string;
 }
 
 interface SummaryRow {
@@ -51,9 +60,11 @@ interface SummaryRow {
   updated_at: string;
   updated_by_name: string;
   revision: number;
+  folder_id: string | null;
+  archived: boolean;
 }
 
-const SUMMARY_COLUMNS = "id, name, map_uuid, side, tags, phase_count, object_count, updated_at, updated_by_name, revision";
+const SUMMARY_COLUMNS = "id, name, map_uuid, side, tags, phase_count, object_count, updated_at, updated_by_name, revision, folder_id, archived";
 
 function toSummary(r: SummaryRow): StratSummary {
   return {
@@ -67,6 +78,8 @@ function toSummary(r: SummaryRow): StratSummary {
     updatedAt: Date.parse(r.updated_at),
     updatedBy: r.updated_by_name,
     revision: r.revision,
+    folderId: r.folder_id ?? null,
+    archived: !!r.archived,
   };
 }
 
@@ -184,6 +197,42 @@ export class SupabaseRepository implements StratRepository {
     this.meta.delete(id);
     this.thumbUrls.delete(id);
     await this.sb.storage.from(TEAM_BUCKET).remove([this.thumbPath(id)]);
+  }
+
+  // ---- Library folders and archive. Filing never touches the strat JSON or its revision. ----
+
+  async listFolders(): Promise<StratFolder[]> {
+    const { data, error } = await this.sb.from("strat_folders").select("id, name").eq("team_id", this.teamId).order("name");
+    if (error) throw error;
+    return (data as StratFolder[]).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }));
+  }
+
+  async createFolder(name: string): Promise<string> {
+    const { data, error } = await this.sb.rpc("create_folder", { p_team: this.teamId, p_name: name });
+    if (error) throw error;
+    return data as string;
+  }
+
+  async renameFolder(id: string, name: string): Promise<void> {
+    const { error } = await this.sb.rpc("rename_folder", { p_team: this.teamId, p_folder: id, p_name: name });
+    if (error) throw error;
+  }
+
+  /** Its strats go back to Unfiled. */
+  async deleteFolder(id: string): Promise<void> {
+    const { error } = await this.sb.rpc("delete_folder", { p_team: this.teamId, p_folder: id });
+    if (error) throw error;
+  }
+
+  /** null = Unfiled. */
+  async setStratFolder(stratId: string, folderId: string | null): Promise<void> {
+    const { error } = await this.sb.rpc("set_strat_folder", { p_team: this.teamId, p_id: stratId, p_folder: folderId });
+    if (error) throw error;
+  }
+
+  async setStratArchived(stratId: string, archived: boolean): Promise<void> {
+    const { error } = await this.sb.rpc("set_strat_archived", { p_team: this.teamId, p_id: stratId, p_archived: archived });
+    if (error) throw error;
   }
 
   private thumbPath(id: string) {

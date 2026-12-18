@@ -2,17 +2,27 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Copy, FileJson, Link2, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Check, Copy, FileJson, Folder, FolderInput, Inbox, Link2, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import type { GameMap } from "@/lib/game/types";
 import { exportJson } from "@/lib/export";
 import type { Strat } from "@/lib/strat/schema";
 import { shareUrl } from "@/lib/strat/share";
-import { getRepository, type StratSummary } from "@/lib/storage";
+import { getRepository, type StratFolder, type StratSummary } from "@/lib/storage";
+import { STRAT_DRAG_TYPE } from "./FolderBar";
 import { cn } from "@/lib/utils";
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -26,6 +36,10 @@ export function StratCard({
   href,
   editors,
   loadFull,
+  folders,
+  folderName,
+  onMove,
+  onArchive,
 }: {
   strat: StratSummary;
   map: GameMap | undefined;
@@ -37,6 +51,13 @@ export function StratCard({
   editors?: string[];
   /** Loads the full strat, only when an action needs it (export, public link). */
   loadFull: () => Promise<Strat>;
+  /** The team's folders, for "Move to". */
+  folders: StratFolder[];
+  /** Shown on the card when the library shows more than one folder. */
+  folderName?: string;
+  /** null = Unfiled. */
+  onMove: (folderId: string | null) => void;
+  onArchive: (archived: boolean) => void;
 }) {
   const [thumb, setThumb] = useState<string | undefined>();
   const [renaming, setRenaming] = useState(false);
@@ -61,7 +82,14 @@ export function StratCard({
   };
 
   return (
-    <div className="group relative overflow-hidden rounded-xl border bg-card transition hover:border-white/20" data-testid="strat-card">
+    <div
+      className="group relative overflow-hidden rounded-xl border bg-card transition hover:border-white/20"
+      data-testid="strat-card"
+      onDragStart={(e) => {
+        e.dataTransfer.setData(STRAT_DRAG_TYPE, strat.id);
+        e.dataTransfer.effectAllowed = "copyMove";
+      }}
+    >
       <Link href={href} className="block">
         <div className="relative aspect-[4/3] overflow-hidden bg-[#0d121a]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -85,6 +113,11 @@ export function StratCard({
         </div>
         <div className="space-y-1 p-3">
           <p className="truncate font-semibold">{strat.name}</p>
+          {folderName && (
+            <p className="flex items-center gap-1 truncate text-[11px] text-muted-foreground" data-testid="card-folder">
+              <Folder className="size-3 shrink-0" /> {folderName}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">
             {map?.displayName ?? "Unknown map"} · {strat.phaseCount} phase{strat.phaseCount === 1 ? "" : "s"} · {objectCount} object{objectCount === 1 ? "" : "s"}
           </p>
@@ -128,6 +161,34 @@ export function StratCard({
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => loadFull().then(exportJson).catch(() => toast.error("Couldn't export this strat."))}>
               <FileJson /> Export .json
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger data-testid="move-to">
+                <FolderInput /> Move to
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="max-h-72 overflow-y-auto">
+                <DropdownMenuItem disabled={!strat.folderId && !strat.archived} onClick={() => onMove(null)}>
+                  <Inbox /> Unfiled {!strat.folderId && <Check className="ml-auto" />}
+                </DropdownMenuItem>
+                {folders.length > 0 && <DropdownMenuSeparator />}
+                {folders.map((f) => (
+                  <DropdownMenuItem key={f.id} disabled={strat.folderId === f.id && !strat.archived} onClick={() => onMove(f.id)}>
+                    <Folder /> <span className="truncate">{f.name}</span> {strat.folderId === f.id && <Check className="ml-auto" />}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuItem onClick={() => onArchive(!strat.archived)} data-testid="archive-toggle">
+              {strat.archived ? (
+                <>
+                  <ArchiveRestore /> Restore from archive
+                </>
+              ) : (
+                <>
+                  <Archive /> Archive
+                </>
+              )}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>

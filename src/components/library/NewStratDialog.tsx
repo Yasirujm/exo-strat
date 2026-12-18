@@ -15,7 +15,8 @@ import { getRepository } from "@/lib/storage";
 import { friendlyError } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
-export function NewStratDialog({ teamId }: { teamId: string }) {
+/** `folderId`: the folder the library is showing, so the new strat lands where the user is looking. */
+export function NewStratDialog({ teamId, folderId = null }: { teamId: string; folderId?: string | null }) {
   const router = useRouter();
   const { data: maps, isLoading, error } = useMaps();
   const [open, setOpen] = useState(false);
@@ -30,7 +31,9 @@ export function NewStratDialog({ teamId }: { teamId: string }) {
     const map = maps?.find((m) => m.uuid === mapUuid);
     const strat = createStrat({ name: name || `${map?.displayName ?? "New"} ${side}`, mapUuid, side });
     try {
-      await getRepository().put(strat);
+      const repo = getRepository();
+      await repo.put(strat);
+      if (folderId) await repo.setStratFolder(strat.id, folderId).catch(() => undefined);
       router.push(`/editor/?t=${teamId}&id=${strat.id}`);
     } catch (e) {
       toast.error(friendlyError(e));
